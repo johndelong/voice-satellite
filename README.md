@@ -68,6 +68,17 @@ Chrome is recommended. Safari has a playback stutter unrelated to this code —
 audio assembled server-side is clean and the same symptom appeared in an
 unrelated prototype.
 
+## Tests
+
+```bash
+npm test
+```
+
+Node's built-in runner, no dependencies. The browser APIs are faked (`test/fakes.js`)
+rather than driven through a real browser, which covers the parts that have
+actually broken here: audio continuing after an interruption, and a microphone
+left open once a turn ended.
+
 ## Protocol version
 
 The engine announces its protocol version as the first frame. If it does not

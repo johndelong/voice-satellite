@@ -13,11 +13,19 @@
     },
     "./mic-worklet.js": "./src/mic-worklet.js"
   },
-  "files": ["src"],
+  "files": [
+    "src"
+  ],
   "sideEffects": false,
   "scripts": {
-    "dev": "python3 -m http.server 5174"
+    "dev": "python3 -m http.server 5174",
+    "test": "node --test 'test/*.test.js'"
   },
-  "keywords": ["voice", "websocket", "audioworklet", "speech"],
+  "keywords": [
+    "voice",
+    "websocket",
+    "audioworklet",
+    "speech"
+  ],
   "license": "MIT"
 }

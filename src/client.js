@@ -219,6 +219,12 @@ export class VoiceSatelliteClient {
   }
 
   _play(base64, sampleRate) {
+    // Decode before touching the audio hardware: an empty frame should be a
+    // no-op, not a reason to open an audio context.
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const samples = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
+    if (!samples.length) return;
+
     if (!this._playbackContext || this._playbackContext.sampleRate !== sampleRate) {
       this._playbackContext = new (window.AudioContext || window.webkitAudioContext)({
         sampleRate,
@@ -226,9 +232,6 @@ export class VoiceSatelliteClient {
       this._playheadAt = 0;
     }
     const context = this._playbackContext;
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    const samples = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
-    if (!samples.length) return;
 
     const buffer = context.createBuffer(1, samples.length, sampleRate);
     const channel = buffer.getChannelData(0);
