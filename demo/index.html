@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Voice satellite demo</title>
+    <style>
+      :root { color-scheme: dark; --bg:#12151b; --fg:#e8ecf2; --muted:#7c8798; --accent:#6ea8fe; --speaking:#7ee0a8; }
+      * { box-sizing: border-box; }
+      body { margin:0; min-height:100vh; background:var(--bg); color:var(--fg);
+        font:16px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        display:flex; flex-direction:column; align-items:center; gap:1.5rem; padding:2rem 1rem; }
+      #orb { width:180px; height:180px; border-radius:50%; border:none; cursor:pointer;
+        background:#1d2430; box-shadow:0 0 0 2px #2b3444;
+        transition:transform .2s ease, box-shadow .3s ease, background .3s ease; }
+      #orb[data-state="listening"] { background:#24344f; box-shadow:0 0 0 3px var(--accent), 0 0 48px #6ea8fe55; }
+      #orb[data-state="thinking"]  { background:#2a2b3f; box-shadow:0 0 0 3px #9a8cff; }
+      #orb[data-state="speaking"]  { background:#1f3a2e; box-shadow:0 0 0 3px var(--speaking); animation:pulse 1.4s ease-in-out infinite; }
+      #orb:focus-visible { outline:3px solid var(--fg); outline-offset:4px; }
+      @keyframes pulse { 50% { transform:scale(1.06); } }
+      @media (prefers-reduced-motion: reduce) { #orb { animation:none !important; transition:none; } }
+      #state { color:var(--muted); text-transform:uppercase; letter-spacing:.1em; font-size:.8rem; }
+      #log { width:min(640px,100%); max-height:45vh; overflow-y:auto; }
+      .line { margin:.4rem 0; padding:.6rem .9rem; border-radius:.8rem; white-space:pre-wrap; }
+      .line[data-role="user"] { background:#1d2430; }
+      .line[data-role="assistant"] { background:#1a2b24; }
+      .line[data-role="error"] { background:#3a2226; color:#ffb4bd; }
+      .hint { color:var(--muted); font-size:.85rem; text-align:center; }
+    </style>
+  </head>
+  <body>
+    <button id="orb" data-state="idle" aria-label="Toggle conversation"></button>
+    <div id="state">connecting</div>
+    <p class="hint">Tap once to open the microphone, then just speak.<br />Follow-ups need no wake phrase, and you can talk over the reply.</p>
+    <div id="log" aria-live="polite"></div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
