@@ -16,8 +16,19 @@ export interface Speaker {
   reason: string;
 }
 
+/**
+ * How the engine reached a decision, rather than what was said. Never
+ * load-bearing: ignoring every one of these changes nothing about a
+ * conversation. `kind` names the report and the remaining fields depend on it.
+ */
+export interface Diagnostic {
+  kind: string;
+  [field: string]: unknown;
+}
+
 export interface VoiceSatelliteEvents {
   speaker: Speaker;
+  diagnostic: Diagnostic;
   /** What the brain is doing during a pause; transient, replace rather than append. */
   activity: string;
   connection: ConnectionStatus;

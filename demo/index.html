@@ -27,13 +27,53 @@
       .line[data-role="error"] { background:#3a2226; color:#ffb4bd; }
       .line[data-partial] { opacity:.6; font-style:italic; }
       .hint { color:var(--muted); font-size:.85rem; text-align:center; }
+
+      /* Developer mode. Hidden entirely unless asked for, so the ordinary
+         screen stays a screen anyone in the house can walk up to. */
+      body[data-dev] { max-width:none; }
+      #dev { display:none; width:min(960px,100%); }
+      body[data-dev] #dev { display:block; }
+      #dev h2 { font-size:.7rem; text-transform:uppercase; letter-spacing:.12em;
+        color:var(--muted); margin:1.2rem 0 .4rem; }
+      .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.6rem; }
+      .card { background:#1a2029; border:1px solid #262f3d; border-radius:.7rem; padding:.6rem .8rem; }
+      .card .k { color:var(--muted); font-size:.7rem; text-transform:uppercase; letter-spacing:.08em; }
+      .card .v { font-size:1.15rem; font-variant-numeric:tabular-nums; }
+      .card .sub { color:var(--muted); font-size:.75rem; font-variant-numeric:tabular-nums; }
+      /* A score means nothing without the bar it had to clear, so they share a track. */
+      .meter { position:relative; height:6px; margin-top:.45rem; border-radius:3px; background:#0f141b; overflow:hidden; }
+      .meter i { position:absolute; inset:0 auto 0 0; background:var(--accent); }
+      .meter b { position:absolute; top:-2px; bottom:-2px; width:2px; background:#ffb454; }
+      #events { max-height:34vh; overflow-y:auto; border:1px solid #262f3d; border-radius:.7rem; }
+      #events div { display:grid; grid-template-columns:5.5rem 7rem 1fr; gap:.6rem;
+        padding:.35rem .7rem; border-top:1px solid #1d242f; font-size:.8rem;
+        font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+      #events div:first-child { border-top:none; }
+      #events time { color:var(--muted); font-variant-numeric:tabular-nums; }
+      #events .kind { color:var(--accent); }
+      #events .kind[data-kind="discarded"] { color:#ffb4bd; }
+      #events .kind[data-kind="learned"], #events .kind[data-kind="improved"] { color:var(--speaking); }
+      #events .detail { color:var(--fg); word-break:break-word; }
+      table.profiles { width:100%; border-collapse:collapse; font-size:.85rem; }
+      table.profiles th { text-align:left; color:var(--muted); font-weight:400; font-size:.7rem;
+        text-transform:uppercase; letter-spacing:.08em; }
+      table.profiles td, table.profiles th { padding:.3rem .5rem; border-top:1px solid #1d242f; }
     </style>
   </head>
   <body>
     <button id="orb" data-state="idle" aria-label="Toggle conversation"></button>
     <div id="state">connecting</div>
-    <p class="hint">Tap once to open the microphone, then just speak.<br />Follow-ups need no wake phrase, and you can talk over the reply.</p>
+    <p class="hint">Tap once to open the microphone, then just speak.<br />Follow-ups need no wake phrase, and you can talk over the reply.<br /><span id="devhint">Press D for developer mode.</span></p>
     <div id="log" aria-live="polite"></div>
+
+    <section id="dev" aria-label="Developer diagnostics">
+      <h2>Now</h2>
+      <div class="cards" id="cards"></div>
+      <h2>Enrolled voices</h2>
+      <div id="profiles"></div>
+      <h2>Events</h2>
+      <div id="events"></div>
+    </section>
     <script type="module" src="./main.js"></script>
   </body>
 </html>
