@@ -9,7 +9,7 @@
  */
 
 /** The protocol this client speaks. The engine announces its own on connect. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** Capture rate. Whisper and Silero both want 16 kHz, so nothing resamples. */
 const CAPTURE_RATE = 16000;
@@ -48,6 +48,9 @@ export class VoiceSatelliteClient {
     // can stop audio that is already queued.
     this._playheadAt = 0;
     this._scheduled = [];
+    // When the current reply started playing, so an interruption can report how
+    // much of it was actually heard rather than how much was sent.
+    this._replyStartedAt = null;
   }
 
   /** @returns {boolean} whether the microphone is currently open */
@@ -126,15 +129,28 @@ export class VoiceSatelliteClient {
         this._emit('state', message.state);
         break;
       case 'transcript':
-        this._emit('transcript', { role: message.role, text: message.text });
+        // A partial replaces the previous partial; a final one is appended.
+        // Renderers must not concatenate partials or the sentence repeats
+        // itself as it grows.
+        this._emit('transcript', {
+          role: message.role,
+          text: message.text,
+          partial: Boolean(message.partial),
+        });
         break;
       case 'audio':
         this._play(message.pcm16, message.sample_rate);
         break;
-      case 'interrupt':
-        this.stopPlayback();
+      case 'interrupt': {
+        const played = this.stopPlayback();
+        // The engine only knows what it sent; queued audio that never reached
+        // the speaker is the difference, and this is the only place it is known.
+        if (this._socket?.readyState === WebSocket.OPEN) {
+          this._socket.send(JSON.stringify({ type: 'played', seconds: played }));
+        }
         this._emit('interrupt');
         break;
+      }
       case 'error':
         this._emit('error', message.message);
         break;
@@ -241,6 +257,7 @@ export class VoiceSatelliteClient {
     source.buffer = buffer;
     source.connect(context.destination);
     this._playheadAt = Math.max(this._playheadAt, context.currentTime + SCHEDULE_LEAD);
+    if (this._replyStartedAt === null) this._replyStartedAt = this._playheadAt;
     source.start(this._playheadAt);
     this._playheadAt += buffer.duration;
 
@@ -254,7 +271,20 @@ export class VoiceSatelliteClient {
    * Stop audio immediately, including chunks already handed to the audio clock.
    * Without reaching into the queue, an interruption keeps talking over the user.
    */
+  /**
+   * Stop audio immediately, including chunks already handed to the audio clock.
+   * Without reaching into the queue, an interruption keeps talking over the user.
+   *
+   * @returns {number} seconds of the current reply that actually played.
+   */
   stopPlayback() {
+    const context = this._playbackContext;
+    let played = 0;
+    if (context && this._replyStartedAt !== null) {
+      // Clamped both ways: never past what was scheduled, never below zero for
+      // audio stopped before it began.
+      played = Math.max(0, Math.min(context.currentTime, this._playheadAt) - this._replyStartedAt);
+    }
     this._scheduled.forEach((source) => {
       try {
         source.stop();
@@ -264,5 +294,7 @@ export class VoiceSatelliteClient {
     });
     this._scheduled = [];
     this._playheadAt = 0;
+    this._replyStartedAt = null;
+    return played;
   }
 }

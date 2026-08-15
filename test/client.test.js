@@ -60,7 +60,27 @@ describe('engine events', () => {
   it('passes transcripts through with their role', () => {
     const { socket, events, client } = connected();
     socket.deliver({ type: 'transcript', role: 'user', text: 'what is for dinner' });
-    assert.deepEqual(events.transcript, [{ role: 'user', text: 'what is for dinner' }]);
+    assert.deepEqual(events.transcript, [
+      { role: 'user', text: 'what is for dinner', partial: false },
+    ]);
+    client.disconnect();
+  });
+
+  it('marks speech still in progress as partial', () => {
+    // Renderers replace a partial rather than appending it; without the flag a
+    // growing sentence would print itself over and over.
+    const { socket, events, client } = connected();
+    socket.deliver({ type: 'transcript', role: 'user', text: 'what is for', partial: true });
+    socket.deliver({ type: 'transcript', role: 'user', text: 'what is for dinner' });
+
+    assert.deepEqual(events.transcript.map((t) => t.partial), [true, false]);
+    client.disconnect();
+  });
+
+  it('treats an empty partial as clearing the in-progress text', () => {
+    const { socket, events, client } = connected();
+    socket.deliver({ type: 'transcript', role: 'user', text: '', partial: true });
+    assert.deepEqual(events.transcript, [{ role: 'user', text: '', partial: true }]);
     client.disconnect();
   });
 
@@ -223,6 +243,46 @@ describe('manual turn submission', () => {
     const { client, socket } = connected();
     client.endTurn();
     assert.ok(socket.sentTypes.includes('end_turn'));
+    client.disconnect();
+  });
+});
+
+describe('reporting what was heard', () => {
+  it('tells the engine how much of a reply actually played', () => {
+    // Audio handed over is not audio heard: an interruption stops queued sound.
+    const { socket, client } = connected();
+    const chunk = pcm16Base64(new Float32Array(24000).fill(0.3)); // 1s at 24 kHz
+    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
+    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
+    socket.deliver({ type: 'interrupt' });
+
+    const report = socket.sent.find((m) => m.type === 'played');
+    assert.ok(report, 'never reported what was played');
+    assert.equal(typeof report.seconds, 'number');
+    // Nothing had time to play, so it must not claim otherwise.
+    assert.ok(report.seconds < 2, `claimed ${report.seconds}s of a 2s reply`);
+    client.disconnect();
+  });
+
+  it('never reports negative playback for audio stopped before it began', () => {
+    const { socket, client } = connected();
+    socket.deliver({
+      type: 'audio',
+      pcm16: pcm16Base64(new Float32Array(2400).fill(0.3)),
+      sample_rate: 24000,
+    });
+    socket.deliver({ type: 'interrupt' });
+
+    const report = socket.sent.find((m) => m.type === 'played');
+    assert.ok(report.seconds >= 0, `reported ${report.seconds}s`);
+    client.disconnect();
+  });
+
+  it('reports nothing played when no reply was in progress', () => {
+    const { socket, client } = connected();
+    socket.deliver({ type: 'interrupt' });
+    const report = socket.sent.find((m) => m.type === 'played');
+    assert.equal(report.seconds, 0);
     client.disconnect();
   });
 });

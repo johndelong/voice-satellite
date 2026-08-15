@@ -5,6 +5,8 @@ export type ConnectionStatus = 'connected' | 'disconnected';
 export interface Transcript {
   role: 'user' | 'assistant' | string;
   text: string;
+  /** Speech still in progress: replaces the previous partial, empty clears it. */
+  partial: boolean;
 }
 
 export interface VoiceSatelliteEvents {

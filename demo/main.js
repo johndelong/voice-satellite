@@ -21,7 +21,7 @@ function render() {
 
 function line(role, text) {
   let last = els.log.lastElementChild;
-  if (!last || last.dataset.role !== role) {
+  if (!last || last.dataset.role !== role || last.dataset.partial) {
     last = document.createElement('p');
     last.className = 'line';
     last.dataset.role = role;
@@ -31,12 +31,39 @@ function line(role, text) {
   els.log.scrollTop = els.log.scrollHeight;
 }
 
+// Speech in progress lives in its own element and is rewritten in place, so the
+// sentence grows instead of repeating itself.
+function partialLine(text) {
+  let element = els.log.querySelector('[data-partial]');
+  if (!text) {
+    element?.remove();
+    return;
+  }
+  if (!element) {
+    element = document.createElement('p');
+    element.className = 'line';
+    element.dataset.role = 'user';
+    element.dataset.partial = 'true';
+    els.log.appendChild(element);
+  }
+  element.textContent = text;
+  els.log.scrollTop = els.log.scrollHeight;
+}
+
+function commitPartial() {
+  els.log.querySelector('[data-partial]')?.remove();
+}
+
 client.on('connection', (status) => {
   if (status === 'disconnected') els.state.textContent = 'disconnected';
   else render();
 });
 client.on('state', render);
-client.on('transcript', ({ role, text }) => line(role, text));
+client.on('transcript', ({ role, text, partial }) => {
+  if (partial) return partialLine(text);
+  if (role === 'user') commitPartial();
+  line(role, text);
+});
 client.on('error', (message) => line('error', message));
 
 els.orb.addEventListener('click', async () => {
