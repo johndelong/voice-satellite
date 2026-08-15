@@ -9,7 +9,7 @@
  */
 
 /** The protocol this client speaks. The engine announces its own on connect. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Capture rate. Whisper and Silero both want 16 kHz, so nothing resamples. */
 const CAPTURE_RATE = 16000;
@@ -123,6 +123,15 @@ export class VoiceSatelliteClient {
             `Voice engine speaks protocol ${message.protocol_version}, this client speaks ${PROTOCOL_VERSION}.`,
           );
         }
+        break;
+      case 'speaker':
+        // Who the engine believes is talking. Null means it would rather say
+        // nothing than guess, which is the common case in a noisy room.
+        this._emit('speaker', {
+          name: message.name ?? null,
+          confidence: message.confidence ?? 0,
+          reason: message.reason ?? '',
+        });
         break;
       case 'state':
         this._engineState = message.state;

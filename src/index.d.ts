@@ -9,7 +9,15 @@ export interface Transcript {
   partial: boolean;
 }
 
+export interface Speaker {
+  /** Null when the engine would rather say nothing than guess. */
+  name: string | null;
+  confidence: number;
+  reason: string;
+}
+
 export interface VoiceSatelliteEvents {
+  speaker: Speaker;
   connection: ConnectionStatus;
   state: EngineState;
   transcript: Transcript;
