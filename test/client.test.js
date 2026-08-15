@@ -286,3 +286,37 @@ describe('reporting what was heard', () => {
     client.disconnect();
   });
 });
+
+describe('playback completion', () => {
+  it('tells the engine when a reply has finished playing', async () => {
+    // The engine sends far faster than the listener hears, so it cannot know
+    // when someone is actually free to answer.
+    const { socket, client } = connected();
+    socket.deliver({
+      type: 'audio',
+      pcm16: pcm16Base64(new Float32Array(2400).fill(0.3)),
+      sample_rate: 24000,
+    });
+    const context = FakeAudioContext.instances.at(-1);
+    context.started.forEach((source) => source.onended?.());
+
+    assert.ok(
+      socket.sent.some((m) => m.type === 'playback_done'),
+      'never told the engine playback had finished',
+    );
+    client.disconnect();
+  });
+
+  it('does not report completion while audio is still queued', () => {
+    const { socket, client } = connected();
+    const chunk = pcm16Base64(new Float32Array(2400).fill(0.3));
+    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
+    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
+
+    const context = FakeAudioContext.instances.at(-1);
+    context.started[0].onended?.();  // only the first finishes
+
+    assert.ok(!socket.sent.some((m) => m.type === 'playback_done'));
+    client.disconnect();
+  });
+});

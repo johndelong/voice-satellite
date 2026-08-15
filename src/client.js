@@ -264,13 +264,30 @@ export class VoiceSatelliteClient {
     this._scheduled.push(source);
     source.onended = () => {
       this._scheduled = this._scheduled.filter((s) => s !== source);
+      // The engine finishes sending long before the listener finishes hearing,
+      // so it cannot know when someone is free to reply. Only this does.
+      if (this._scheduled.length === 0) this._reportPlaybackDone();
     };
+  }
+
+  _reportPlaybackDone() {
+    if (this._socket?.readyState !== WebSocket.OPEN) return;
+    this._replyStartedAt = null;
+    this._socket.send(JSON.stringify({ type: 'playback_done' }));
+    this._emit('playback_done');
   }
 
   /**
    * Stop audio immediately, including chunks already handed to the audio clock.
    * Without reaching into the queue, an interruption keeps talking over the user.
    */
+  _reportPlaybackDone() {
+    if (this._socket?.readyState !== WebSocket.OPEN) return;
+    this._replyStartedAt = null;
+    this._socket.send(JSON.stringify({ type: 'playback_done' }));
+    this._emit('playback_done');
+  }
+
   /**
    * Stop audio immediately, including chunks already handed to the audio clock.
    * Without reaching into the queue, an interruption keeps talking over the user.
