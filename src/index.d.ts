@@ -18,6 +18,8 @@ export interface Speaker {
 
 export interface VoiceSatelliteEvents {
   speaker: Speaker;
+  /** What the brain is doing during a pause; transient, replace rather than append. */
+  activity: string;
   connection: ConnectionStatus;
   state: EngineState;
   transcript: Transcript;

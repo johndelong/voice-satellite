@@ -320,3 +320,23 @@ describe('playback completion', () => {
     client.disconnect();
   });
 });
+
+describe('brain activity', () => {
+  it('surfaces what the assistant is doing during a pause', () => {
+    const { socket, client } = connected();
+    const seen = [];
+    client.on('activity', (text) => seen.push(text));
+    socket.deliver({ type: 'activity', text: 'reading the calendar' });
+    assert.deepEqual(seen, ['reading the calendar']);
+    client.disconnect();
+  });
+
+  it('treats a missing text as cleared rather than undefined', () => {
+    const { socket, client } = connected();
+    const seen = [];
+    client.on('activity', (text) => seen.push(text));
+    socket.deliver({ type: 'activity' });
+    assert.deepEqual(seen, ['']);
+    client.disconnect();
+  });
+});

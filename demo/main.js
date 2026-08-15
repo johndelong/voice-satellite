@@ -65,6 +65,12 @@ client.on('transcript', ({ role, text, partial }) => {
   line(role, text);
 });
 client.on('error', (message) => line('error', message));
+client.on('activity', (text) => {
+  els.state.textContent = text ? `${client.engineState} · ${text}` : client.engineState;
+});
+client.on('speaker', ({ name }) => {
+  document.title = name ? `Voice satellite — ${name}` : 'Voice satellite';
+});
 
 els.orb.addEventListener('click', async () => {
   if (client.micOpen) client.closeMic();
