@@ -35,6 +35,10 @@ export interface VoiceSatelliteEvents {
   state: EngineState;
   transcript: Transcript;
   interrupt: void;
+  /** Someone started talking over the reply; it has quietened, not stopped. */
+  duck: void;
+  /** It was an acknowledgement or a noise; the reply is back to full volume. */
+  resume: void;
   /** The engine has sent the last of this reply; what is queued is all that remains. */
   turn_done: void;
   /** The listener has now actually heard the reply, which is later than turn_done. */

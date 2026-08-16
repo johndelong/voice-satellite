@@ -9,13 +9,17 @@
  */
 
 /** The protocol this client speaks. The engine announces its own on connect. */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** Capture rate. Whisper and Silero both want 16 kHz, so nothing resamples. */
 const CAPTURE_RATE = 16000;
 
 /** Enough lead that a late chunk does not underrun, small enough to stay responsive. */
 const SCHEDULE_LEAD = 0.12;
+
+/** How far the reply drops when someone starts talking over it, and how fast. */
+const DUCKED_GAIN = 0.15;
+const DUCK_RAMP_SECONDS = 0.12;
 
 /** How long to wait for the engine's hello before calling it a mismatch. */
 const HELLO_TIMEOUT_MS = 4000;
@@ -54,6 +58,10 @@ export class VoiceSatelliteClient {
     // can stop audio that is already queued.
     this._playheadAt = 0;
     this._scheduled = [];
+    // Everything plays through this, so a reply can be quietened without being
+    // abandoned. Someone saying "mm-hm" over the assistant means carry on, and
+    // stopping dead for it is worse than not reacting at all.
+    this._gain = null;
     // When the current reply started playing, so an interruption can report how
     // much of it was actually heard rather than how much was sent.
     this._replyStartedAt = null;
@@ -77,7 +85,8 @@ export class VoiceSatelliteClient {
    *
    * Events: 'connection' (connected|disconnected), 'state' (idle|listening|
    * thinking|speaking), 'transcript' ({role, text, partial}), 'speaker',
-   * 'activity' (string), 'diagnostic', 'interrupt', 'error' (string),
+   * 'activity' (string), 'diagnostic', 'interrupt', 'duck', 'resume',
+   * 'error' (string),
    * 'turn_done' (the engine has sent the last of the reply) and
    * 'playback_done' (the listener has now actually heard it, which is much
    * later — synthesis runs about thirty times faster than playback).
@@ -214,6 +223,17 @@ export class VoiceSatelliteClient {
       case 'audio':
         this._play(message.pcm16, message.sample_rate);
         break;
+      case 'duck':
+        // Someone has started talking. Drop the volume now — being heard is
+        // immediate even when the decision to stop is not.
+        this._setGain(DUCKED_GAIN);
+        this._emit('duck');
+        break;
+      case 'resume':
+        // It was an acknowledgement, or a door. Carry on.
+        this._setGain(1);
+        this._emit('resume');
+        break;
       case 'interrupt': {
         const played = this.stopPlayback();
         // The engine only knows what it sent; queued audio that never reached
@@ -319,6 +339,15 @@ export class VoiceSatelliteClient {
     }
   }
 
+  /** Ramp playback volume rather than stepping it, which clicks. */
+  _setGain(value) {
+    if (!this._gain || !this._playbackContext) return;
+    const now = this._playbackContext.currentTime;
+    this._gain.gain.cancelScheduledValues(now);
+    this._gain.gain.setValueAtTime(this._gain.gain.value, now);
+    this._gain.gain.linearRampToValueAtTime(value, now + DUCK_RAMP_SECONDS);
+  }
+
   _play(base64, sampleRate) {
     // Decode before touching the audio hardware: an empty frame should be a
     // no-op, not a reason to open an audio context.
@@ -331,8 +360,13 @@ export class VoiceSatelliteClient {
         sampleRate,
       });
       this._playheadAt = 0;
+      this._gain = null;
     }
     const context = this._playbackContext;
+    if (!this._gain) {
+      this._gain = context.createGain();
+      this._gain.connect(context.destination);
+    }
 
     const buffer = context.createBuffer(1, samples.length, sampleRate);
     const channel = buffer.getChannelData(0);
@@ -340,11 +374,15 @@ export class VoiceSatelliteClient {
 
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(context.destination);
+    source.connect(this._gain);
     this._playheadAt = Math.max(this._playheadAt, context.currentTime + SCHEDULE_LEAD);
     if (this._replyStartedAt === null) {
       this._replyStartedAt = this._playheadAt;
       this._replyEnded = false;
+      // A reply that was ducked and then abandoned must not leave the next one
+      // quiet.
+      this._gain.gain.cancelScheduledValues(context.currentTime);
+      this._gain.gain.setValueAtTime(1, context.currentTime);
     }
     source.start(this._playheadAt);
     this._playheadAt += buffer.duration;

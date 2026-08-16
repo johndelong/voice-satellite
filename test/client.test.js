@@ -393,6 +393,63 @@ describe('playback completion', () => {
   });
 });
 
+describe('ducking', () => {
+  const CHUNK = () => pcm16Base64(new Float32Array(2400).fill(0.3));
+
+  function playing() {
+    const h = connected();
+    h.socket.deliver({ type: 'audio', pcm16: CHUNK(), sample_rate: 24000 });
+    h.context = FakeAudioContext.instances.at(-1);
+    return h;
+  }
+
+  it('quietens the reply rather than stopping it', () => {
+    const { socket, client, context } = playing();
+    socket.deliver({ type: 'duck' });
+
+    assert.ok(context.gainNode.gain.value < 1, 'the reply did not quieten');
+    assert.ok(context.gainNode.gain.value > 0, 'the reply went silent instead of quiet');
+    assert.equal(context.started.filter((s) => s.stopped).length, 0, 'audio was stopped');
+    client.disconnect();
+  });
+
+  it('comes back to full volume when it was only an acknowledgement', () => {
+    const { socket, client, context } = playing();
+    socket.deliver({ type: 'duck' });
+    socket.deliver({ type: 'resume' });
+    assert.equal(context.gainNode.gain.value, 1);
+    client.disconnect();
+  });
+
+  it('ramps rather than stepping, which clicks', () => {
+    const { socket, client, context } = playing();
+    socket.deliver({ type: 'duck' });
+    assert.ok(context.gainNode.gain.ramps.length > 0, 'volume was stepped, not ramped');
+    client.disconnect();
+  });
+
+  it('a ducked reply that is then abandoned does not leave the next one quiet', () => {
+    const { socket, client, context } = playing();
+    socket.deliver({ type: 'duck' });
+    socket.deliver({ type: 'interrupt' });
+    // The next reply begins.
+    socket.deliver({ type: 'audio', pcm16: CHUNK(), sample_rate: 24000 });
+    assert.equal(context.gainNode.gain.value, 1, 'the next reply started quiet');
+    client.disconnect();
+  });
+
+  it('surfaces ducking so a renderer can show it', () => {
+    const { socket, client } = playing();
+    const seen = [];
+    client.on('duck', () => seen.push('duck'));
+    client.on('resume', () => seen.push('resume'));
+    socket.deliver({ type: 'duck' });
+    socket.deliver({ type: 'resume' });
+    assert.deepEqual(seen, ['duck', 'resume']);
+    client.disconnect();
+  });
+});
+
 describe('connection lifetime', () => {
   it('backs off rather than retrying every second forever', () => {
     const waits = [];

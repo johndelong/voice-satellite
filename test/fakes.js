@@ -88,6 +88,21 @@ export class FakeAudioContext {
     return new FakeBufferSource(this);
   }
 
+  createGain() {
+    const context = this;
+    this.gainNode = {
+      gain: {
+        value: 1,
+        ramps: [],
+        cancelScheduledValues() {},
+        setValueAtTime(v) { this.value = v; },
+        linearRampToValueAtTime(v) { this.value = v; this.ramps.push(v); },
+      },
+      connect() { context.gainConnected = true; },
+    };
+    return this.gainNode;
+  }
+
   createMediaStreamSource() {
     return { connect: () => { this.micConnected = true; }, disconnect: () => { this.micConnected = false; } };
   }
