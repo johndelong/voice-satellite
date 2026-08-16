@@ -35,6 +35,10 @@ export interface VoiceSatelliteEvents {
   state: EngineState;
   transcript: Transcript;
   interrupt: void;
+  /** The engine has sent the last of this reply; what is queued is all that remains. */
+  turn_done: void;
+  /** The listener has now actually heard the reply, which is later than turn_done. */
+  playback_done: void;
   error: string;
 }
 

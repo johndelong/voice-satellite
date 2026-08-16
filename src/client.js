@@ -20,6 +20,10 @@ const SCHEDULE_LEAD = 0.12;
 /** How long to wait for the engine's hello before calling it a mismatch. */
 const HELLO_TIMEOUT_MS = 4000;
 
+/** First reconnect attempt, then doubling with jitter up to the ceiling. */
+const RECONNECT_DELAY_MS = 1000;
+const MAX_RECONNECT_DELAY_MS = 30000;
+
 export class VoiceSatelliteClient {
   /**
    * @param {object} options
@@ -33,6 +37,8 @@ export class VoiceSatelliteClient {
     this._listeners = new Map();
     this._socket = null;
     this._helloTimer = null;
+    this._reconnectTimer = null;
+    this._retryDelay = RECONNECT_DELAY_MS;
 
     this._captureContext = null;
     this._playbackContext = null;
@@ -51,6 +57,9 @@ export class VoiceSatelliteClient {
     // When the current reply started playing, so an interruption can report how
     // much of it was actually heard rather than how much was sent.
     this._replyStartedAt = null;
+    // Whether the engine has said this reply is complete. Audio arriving after
+    // this would be the next reply, so the two are reset together.
+    this._replyEnded = false;
   }
 
   /** @returns {boolean} whether the microphone is currently open */
@@ -65,8 +74,14 @@ export class VoiceSatelliteClient {
 
   /**
    * Subscribe to an event.
+   *
    * Events: 'connection' (connected|disconnected), 'state' (idle|listening|
-   * thinking|speaking), 'transcript' ({role, text}), 'interrupt', 'error' (string).
+   * thinking|speaking), 'transcript' ({role, text, partial}), 'speaker',
+   * 'activity' (string), 'diagnostic', 'interrupt', 'error' (string),
+   * 'turn_done' (the engine has sent the last of the reply) and
+   * 'playback_done' (the listener has now actually heard it, which is much
+   * later — synthesis runs about thirty times faster than playback).
+   *
    * @returns {() => void} unsubscribe
    */
   on(event, handler) {
@@ -87,7 +102,13 @@ export class VoiceSatelliteClient {
 
   /** Connect to the engine. Reconnects on drop unless disabled. */
   connect() {
+    // Detaching first matters: without it a socket that closes after being
+    // replaced still runs its handler, and each one schedules its own
+    // reconnect, so the loops multiply instead of retrying.
+    this._detach();
+    clearTimeout(this._reconnectTimer);
     this._socket = new WebSocket(this.url);
+    const socket = this._socket;
 
     // A silent version mismatch would surface later as audio that never plays
     // or a turn that never ends, so treat a missing hello as a failure.
@@ -95,13 +116,32 @@ export class VoiceSatelliteClient {
       this._emit('error', 'The voice engine did not identify itself. Version mismatch?');
     }, HELLO_TIMEOUT_MS);
 
-    this._socket.onopen = () => this._emit('connection', 'connected');
-    this._socket.onclose = () => {
+    socket.onopen = () => {
+      this._retryDelay = RECONNECT_DELAY_MS;
+      this._emit('connection', 'connected');
+    };
+    socket.onclose = () => {
+      if (this._socket !== socket) return;
       clearTimeout(this._helloTimer);
       this._emit('connection', 'disconnected');
-      if (this.autoReconnect) setTimeout(() => this.connect(), 1000);
+      if (!this.autoReconnect) return;
+      // Backed off and jittered. An engine that is down stays down for a while,
+      // and a fixed one-second retry from every open tab is a thundering herd
+      // against a machine that is probably already struggling.
+      const wait = this._retryDelay * (0.5 + Math.random() * 0.5);
+      this._retryDelay = Math.min(this._retryDelay * 2, MAX_RECONNECT_DELAY_MS);
+      this._reconnectTimer = setTimeout(() => this.connect(), wait);
     };
-    this._socket.onmessage = (event) => this._receive(JSON.parse(event.data));
+    this._socket.onmessage = (event) => {
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        this._emit('error', 'The voice engine sent something unreadable.');
+        return;
+      }
+      this._receive(message);
+    };
   }
 
   /** Close the connection and release the microphone. */
@@ -109,8 +149,18 @@ export class VoiceSatelliteClient {
     this.autoReconnect = false;
     this.closeMic();
     clearTimeout(this._helloTimer);
+    clearTimeout(this._reconnectTimer);
+    this._detach();
     this._socket?.close();
     this._socket = null;
+  }
+
+  /** Stop listening to the current socket without closing it. */
+  _detach() {
+    if (!this._socket) return;
+    this._socket.onopen = null;
+    this._socket.onclose = null;
+    this._socket.onmessage = null;
   }
 
   _receive(message) {
@@ -122,6 +172,10 @@ export class VoiceSatelliteClient {
             'error',
             `Voice engine speaks protocol ${message.protocol_version}, this client speaks ${PROTOCOL_VERSION}.`,
           );
+          // Carrying on regardless is what the mismatch check exists to
+          // prevent: it resurfaces later as audio that never plays or a turn
+          // that never ends, which is far harder to diagnose than a refusal.
+          this.disconnect();
         }
         break;
       case 'activity':
@@ -170,7 +224,19 @@ export class VoiceSatelliteClient {
         this._emit('interrupt');
         break;
       }
+      case 'turn_done':
+        // Every audio chunk for this reply has already arrived; whatever is
+        // still queued is the whole of what remains to be heard.
+        this._replyEnded = true;
+        this._maybeReportPlaybackDone();
+        this._emit('turn_done');
+        break;
       case 'error':
+        // A turn that failed part-way still delivered audio, and nothing
+        // further is coming. Without this the listener is never reported as
+        // free and the follow-up window rests on the engine's estimate alone.
+        this._replyEnded = true;
+        this._maybeReportPlaybackDone();
         this._emit('error', message.message);
         break;
       default:
@@ -276,7 +342,10 @@ export class VoiceSatelliteClient {
     source.buffer = buffer;
     source.connect(context.destination);
     this._playheadAt = Math.max(this._playheadAt, context.currentTime + SCHEDULE_LEAD);
-    if (this._replyStartedAt === null) this._replyStartedAt = this._playheadAt;
+    if (this._replyStartedAt === null) {
+      this._replyStartedAt = this._playheadAt;
+      this._replyEnded = false;
+    }
     source.start(this._playheadAt);
     this._playheadAt += buffer.duration;
 
@@ -285,24 +354,30 @@ export class VoiceSatelliteClient {
       this._scheduled = this._scheduled.filter((s) => s !== source);
       // The engine finishes sending long before the listener finishes hearing,
       // so it cannot know when someone is free to reply. Only this does.
-      if (this._scheduled.length === 0) this._reportPlaybackDone();
+      this._maybeReportPlaybackDone();
     };
   }
 
-  _reportPlaybackDone() {
-    if (this._socket?.readyState !== WebSocket.OPEN) return;
-    this._replyStartedAt = null;
-    this._socket.send(JSON.stringify({ type: 'playback_done' }));
-    this._emit('playback_done');
-  }
-
   /**
-   * Stop audio immediately, including chunks already handed to the audio clock.
-   * Without reaching into the queue, an interruption keeps talking over the user.
+   * Report that the reply has been heard, if it actually has.
+   *
+   * A drained queue is not the end of a reply. The engine sends far faster than
+   * the listener hears, so a late chunk empties the queue mid-sentence — and
+   * reporting there told the engine the listener was free while the assistant
+   * was still talking, opened the follow-up window early, and reset the
+   * playhead so a barge-in immediately after reported nothing played. The
+   * engine then recorded that it had said nothing and repeated itself.
+   *
+   * The engine sends every audio chunk before it sends the message that ends
+   * the turn, and a WebSocket preserves that order, so "the turn has ended and
+   * the queue is empty" is the only safe reading of finished.
    */
-  _reportPlaybackDone() {
-    if (this._socket?.readyState !== WebSocket.OPEN) return;
+  _maybeReportPlaybackDone() {
+    if (!this._replyEnded || this._scheduled.length > 0) return;
+    if (this._replyStartedAt === null) return;
     this._replyStartedAt = null;
+    this._replyEnded = false;
+    if (this._socket?.readyState !== WebSocket.OPEN) return;
     this._socket.send(JSON.stringify({ type: 'playback_done' }));
     this._emit('playback_done');
   }
@@ -331,6 +406,7 @@ export class VoiceSatelliteClient {
     this._scheduled = [];
     this._playheadAt = 0;
     this._replyStartedAt = null;
+    this._replyEnded = false;
     return played;
   }
 }

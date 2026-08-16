@@ -288,15 +288,15 @@ describe('reporting what was heard', () => {
 });
 
 describe('playback completion', () => {
-  it('tells the engine when a reply has finished playing', async () => {
+  const CHUNK = () => pcm16Base64(new Float32Array(2400).fill(0.3));
+
+  it('tells the engine when a reply has finished playing', () => {
     // The engine sends far faster than the listener hears, so it cannot know
     // when someone is actually free to answer.
     const { socket, client } = connected();
-    socket.deliver({
-      type: 'audio',
-      pcm16: pcm16Base64(new Float32Array(2400).fill(0.3)),
-      sample_rate: 24000,
-    });
+    socket.deliver({ type: 'audio', pcm16: CHUNK(), sample_rate: 24000 });
+    socket.deliver({ type: 'turn_done' });
+
     const context = FakeAudioContext.instances.at(-1);
     context.started.forEach((source) => source.onended?.());
 
@@ -309,14 +309,144 @@ describe('playback completion', () => {
 
   it('does not report completion while audio is still queued', () => {
     const { socket, client } = connected();
-    const chunk = pcm16Base64(new Float32Array(2400).fill(0.3));
-    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
-    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
+    socket.deliver({ type: 'audio', pcm16: CHUNK(), sample_rate: 24000 });
+    socket.deliver({ type: 'audio', pcm16: CHUNK(), sample_rate: 24000 });
+    socket.deliver({ type: 'turn_done' });
 
     const context = FakeAudioContext.instances.at(-1);
     context.started[0].onended?.();  // only the first finishes
 
     assert.ok(!socket.sent.some((m) => m.type === 'playback_done'));
+    client.disconnect();
+  });
+
+  it('does not report completion when the queue drains mid-reply', () => {
+    // The regression. A late chunk empties the queue while the assistant is
+    // still talking; reporting there told the engine the listener was free,
+    // opened the follow-up window early, and reset the playhead.
+    const { socket, client } = connected();
+    socket.deliver({ type: 'audio', pcm16: CHUNK(), sample_rate: 24000 });
+
+    const context = FakeAudioContext.instances.at(-1);
+    context.started[0].onended?.();  // the queue drains, but the turn has not ended
+
+    assert.ok(
+      !socket.sent.some((m) => m.type === 'playback_done'),
+      'reported a reply finished while more of it was still coming',
+    );
+
+    // The rest of the reply arrives and finishes; only now is it over.
+    socket.deliver({ type: 'audio', pcm16: CHUNK(), sample_rate: 24000 });
+    socket.deliver({ type: 'turn_done' });
+    FakeAudioContext.instances.at(-1).started.forEach((s) => s.onended?.());
+    assert.ok(socket.sent.some((m) => m.type === 'playback_done'));
+    client.disconnect();
+  });
+
+  it('still knows what was heard after an underrun mid-reply', () => {
+    // The second half of the same bug: resetting the playhead on a false
+    // completion made a barge-in report nothing played, so the engine recorded
+    // that it had said nothing and repeated itself.
+    const { socket, client } = connected();
+    socket.deliver({ type: 'audio', pcm16: CHUNK(), sample_rate: 24000 });
+    const context = FakeAudioContext.instances.at(-1);
+    context.started[0].onended?.();     // drains early
+    context.currentTime = 0.4;
+
+    socket.deliver({ type: 'interrupt' });
+    const report = socket.sent.find((m) => m.type === 'played');
+    assert.ok(report, 'never reported what was played');
+    assert.ok(report.seconds > 0, 'claimed nothing was heard of a reply that played');
+    client.disconnect();
+  });
+
+  it('treats a failed turn as the end of the reply', () => {
+    // A turn that broke part-way still delivered audio and nothing more is
+    // coming; without this the listener is never reported as free.
+    const { socket, client } = connected();
+    socket.deliver({ type: 'audio', pcm16: CHUNK(), sample_rate: 24000 });
+    socket.deliver({ type: 'error', message: 'Something went wrong on my end.' });
+
+    FakeAudioContext.instances.at(-1).started.forEach((s) => s.onended?.());
+    assert.ok(socket.sent.some((m) => m.type === 'playback_done'));
+    client.disconnect();
+  });
+
+  it('does not report completion for a turn that played nothing', () => {
+    const { socket, client } = connected();
+    socket.deliver({ type: 'error', message: "I didn't catch that." });
+    socket.deliver({ type: 'turn_done' });
+    assert.ok(!socket.sent.some((m) => m.type === 'playback_done'));
+    client.disconnect();
+  });
+
+  it('reports each reply separately', () => {
+    const { socket, client } = connected();
+    for (const _ of [0, 1]) {
+      socket.deliver({ type: 'audio', pcm16: CHUNK(), sample_rate: 24000 });
+      socket.deliver({ type: 'turn_done' });
+      FakeAudioContext.instances.at(-1).started.forEach((s) => s.onended?.());
+    }
+    const done = socket.sent.filter((m) => m.type === 'playback_done');
+    assert.equal(done.length, 2, 'a second reply was not reported');
+    client.disconnect();
+  });
+});
+
+describe('connection lifetime', () => {
+  it('backs off rather than retrying every second forever', () => {
+    const waits = [];
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms) => { waits.push(ms); return realSetTimeout(() => {}, 0); };
+    try {
+      const client = new VoiceSatelliteClient({ url: 'ws://engine/ws', autoReconnect: true });
+      client.connect();
+      for (let i = 0; i < 4; i += 1) {
+        const socket = FakeWebSocket.instances.at(-1);
+        socket.onclose?.();
+        client.connect();
+      }
+      client.autoReconnect = false;
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+    // Hello timers are in here too; the reconnect waits are the ones that grow.
+    const growing = waits.filter((ms) => ms !== 4000);
+    assert.ok(growing.length >= 3, 'no reconnects were scheduled');
+    assert.ok(
+      growing.at(-1) > growing[0],
+      `delay never grew: ${growing.join(', ')}`,
+    );
+  });
+
+  it('a replaced socket closing does not start its own reconnect loop', () => {
+    const client = new VoiceSatelliteClient({ url: 'ws://engine/ws', autoReconnect: true });
+    client.connect();
+    const first = FakeWebSocket.instances.at(-1);
+    client.connect();
+    const before = FakeWebSocket.instances.length;
+
+    // The old socket unwinds after being replaced. It must stay quiet.
+    first.onclose?.();
+    assert.equal(FakeWebSocket.instances.length, before, 'a stale socket reconnected');
+    client.disconnect();
+  });
+
+  it('refuses a mismatched protocol instead of running against it', () => {
+    const { socket, events, client } = connected();
+    socket.deliver({ type: 'hello', protocol_version: PROTOCOL_VERSION + 1 });
+    assert.equal(events.error.length, 1);
+    assert.ok(socket.closed, 'kept talking to an engine speaking another protocol');
+    client.disconnect();
+  });
+
+  it('survives a frame that is not JSON', () => {
+    const { socket, events, client } = connected();
+    assert.doesNotThrow(() => socket.onmessage?.({ data: 'not json at all' }));
+    assert.equal(events.error.length, 1);
+    // Still working afterwards.
+    socket.deliver({ type: 'state', state: 'listening' });
+    assert.equal(client.engineState, 'listening');
     client.disconnect();
   });
 });
