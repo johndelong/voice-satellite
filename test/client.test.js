@@ -509,21 +509,54 @@ describe('connection lifetime', () => {
 });
 
 describe('brain activity', () => {
-  it('surfaces what the assistant is doing during a pause', () => {
+  it('surfaces what the assistant is doing, and what it was asked to do', () => {
     const { socket, client } = connected();
     const seen = [];
-    client.on('activity', (text) => seen.push(text));
-    socket.deliver({ type: 'activity', text: 'reading the calendar' });
-    assert.deepEqual(seen, ['reading the calendar']);
+    client.on('activity', (record) => seen.push(record));
+    socket.deliver({
+      type: 'activity',
+      id: 'call_7',
+      phase: 'started',
+      tool: 'terminal',
+      text: 'running a command',
+      detail: 'ls ~/notes',
+    });
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].id, 'call_7');
+    assert.equal(seen[0].phase, 'started');
+    assert.equal(seen[0].text, 'running a command');
+    assert.equal(seen[0].detail, 'ls ~/notes');
     client.disconnect();
   });
 
-  it('treats a missing text as cleared rather than undefined', () => {
+  it('carries the outcome so a finished call can be told from a running one', () => {
     const { socket, client } = connected();
     const seen = [];
-    client.on('activity', (text) => seen.push(text));
+    client.on('activity', (record) => seen.push(record));
+    socket.deliver({
+      type: 'activity',
+      id: 'call_7',
+      phase: 'finished',
+      tool: 'terminal',
+      ok: false,
+      ms: 412,
+      result: 'no such file',
+    });
+    assert.equal(seen[0].phase, 'finished');
+    assert.equal(seen[0].ok, false);
+    assert.equal(seen[0].ms, 412);
+    assert.equal(seen[0].result, 'no such file');
+    client.disconnect();
+  });
+
+  it('fills in a sparse record rather than emitting undefined fields', () => {
+    const { socket, client } = connected();
+    const seen = [];
+    client.on('activity', (record) => seen.push(record));
     socket.deliver({ type: 'activity' });
-    assert.deepEqual(seen, ['']);
+    assert.deepEqual(seen, [
+      { id: '', phase: 'started', tool: '', text: '', detail: '', result: '', ok: true, ms: 0 },
+    ]);
     client.disconnect();
   });
 });

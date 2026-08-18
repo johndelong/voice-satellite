@@ -68,8 +68,56 @@ client.on('transcript', ({ role, text, partial }) => {
   line(role, text);
 });
 client.on('error', (message) => line('error', message));
-client.on('activity', (text) => {
-  els.state.textContent = text ? `${client.engineState} · ${text}` : client.engineState;
+// Tool calls land in the transcript where they happened, so the record reads in
+// order: what was asked, what the brain did to answer it, what it said. Each is
+// a <details>, collapsed — the summary is legible across a room and the working
+// is one click away, rather than a wall of arguments nobody asked to read.
+const running = new Map();
+
+function activityEntry(record) {
+  const entry = document.createElement('details');
+  entry.className = 'line tool';
+  entry.dataset.role = 'tool';
+  entry.innerHTML = '<summary></summary><div class="detail"></div>';
+  entry.querySelector('summary').textContent = record.text || record.tool || 'working';
+  els.log.appendChild(entry);
+  els.log.scrollTop = els.log.scrollHeight;
+  return entry;
+}
+
+client.on('activity', (record) => {
+  // The live label keeps saying what is happening now; the entry below is the
+  // record of what happened.
+  els.state.textContent =
+    record.phase === 'started' && record.text
+      ? `${client.engineState} · ${record.text}`
+      : client.engineState;
+
+  if (record.phase === 'started') {
+    const entry = activityEntry(record);
+    if (record.detail) entry.querySelector('.detail').textContent = record.detail;
+    // Only shown as running when there is an id to close it with. A brain that
+    // reports starts and never finishes them — the runs API does — would
+    // otherwise leave every entry spinning for the rest of the session.
+    if (record.id) {
+      entry.dataset.running = 'true';
+      running.set(record.id, entry);
+    }
+    return;
+  }
+
+  // A 'finished' for a call this screen never saw opened — it attached
+  // mid-turn, or the id was empty — still belongs in the record.
+  const entry = running.get(record.id) ?? activityEntry(record);
+  running.delete(record.id);
+  delete entry.dataset.running;
+  entry.dataset.ok = record.ok ? 'true' : 'false';
+  const took = record.ms ? ` · ${(record.ms / 1000).toFixed(1)}s` : '';
+  entry.querySelector('summary').textContent =
+    `${record.text || record.tool || 'done'}${record.ok ? '' : ' — failed'}${took}`;
+  const detail = entry.querySelector('.detail');
+  const parts = [detail.textContent, record.result].filter(Boolean);
+  detail.textContent = parts.join('\n\n');
 });
 client.on('speaker', ({ name }) => {
   document.title = name ? `Voice satellite — ${name}` : 'Voice satellite';

@@ -26,11 +26,26 @@ export interface Diagnostic {
   [field: string]: unknown;
 }
 
+export interface Activity {
+  /** Identifies the call, so 'finished' closes the entry 'started' opened. */
+  id: string;
+  phase: 'started' | 'finished';
+  tool: string;
+  /** One-line summary — what a collapsed entry shows. */
+  text: string;
+  /** What the tool was asked to do. Bounded and redacted. */
+  detail: string;
+  /** What it gave back, on 'finished'. Bounded and redacted. */
+  result: string;
+  ok: boolean;
+  ms: number;
+}
+
 export interface VoiceSatelliteEvents {
   speaker: Speaker;
   diagnostic: Diagnostic;
-  /** What the brain is doing during a pause; transient, replace rather than append. */
-  activity: string;
+  /** A tool call starting or finishing; accumulates into the record of a turn. */
+  activity: Activity;
   connection: ConnectionStatus;
   state: EngineState;
   transcript: Transcript;

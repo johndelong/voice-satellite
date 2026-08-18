@@ -26,6 +26,26 @@
       .line[data-role="assistant"] { background:#1a2b24; }
       .line[data-role="error"] { background:#3a2226; color:#ffb4bd; }
       .line[data-partial] { opacity:.6; font-style:italic; }
+
+      /* A tool call. Quieter than either voice in the conversation: it is the
+         working, not the exchange, and it sits inline so the record reads in
+         the order it happened. */
+      .line.tool { background:#191d24; color:var(--muted); font-size:.9rem; padding:.45rem .9rem; }
+      .line.tool summary { cursor:pointer; list-style:none; }
+      .line.tool summary::marker, .line.tool summary::-webkit-details-marker { display:none; }
+      .line.tool summary::before { content:"▸ "; }
+      .line.tool[open] summary::before { content:"▾ "; }
+      .line.tool[data-running] summary::before { content:"◌ "; }
+      .line.tool[data-ok="false"] { color:#ffb4bd; }
+      .line.tool .detail {
+        margin:.5rem 0 .1rem; padding-left:1rem; border-left:2px solid #2b3240;
+        font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85rem;
+        white-space:pre-wrap; overflow-wrap:anywhere; max-height:14rem; overflow-y:auto;
+      }
+      .line.tool .detail:empty { display:none; }
+      @media (prefers-reduced-motion: no-preference) {
+        .line.tool[data-running] summary::before { animation:pulse 1.4s ease-in-out infinite; display:inline-block; }
+      }
       .hint { color:var(--muted); font-size:.85rem; text-align:center; }
 
       /* Developer mode. Hidden entirely unless asked for, so the ordinary

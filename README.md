@@ -30,6 +30,7 @@ const client = new VoiceSatelliteClient({ url: 'ws://127.0.0.1:8899/ws' });
 
 client.on('state', (state) => {/* idle | listening | thinking | speaking */});
 client.on('transcript', ({ role, text }) => {/* append to your UI */});
+client.on('activity', (call) => {/* a tool starting or finishing; see below */});
 client.on('error', (message) => {/* show it */});
 
 client.connect();
@@ -39,6 +40,23 @@ client.closeMic();        // releases the device and stops playback
 
 The client holds no UI. `demo/` is one rendering of it; an application with its
 own design system writes another against the same events.
+
+### Showing what the assistant did
+
+`activity` reports a tool call starting and finishing. A `started` opens a
+record and a `finished` closes the one carrying the same `id` — by id rather
+than by name, since a turn runs the same tool repeatedly and parallel calls
+finish out of order. They accumulate into the record of a turn rather than
+replacing one another: the answer alone does not say how it was reached.
+
+`text` is the one-line summary. `detail` is what the tool was asked to do and
+`result` is what it gave back, both bounded and already stripped of anything
+credential-shaped by the engine. The demo renders each as a collapsed
+`<details>` inline in the transcript, which keeps a screen readable across a
+room while leaving the working one click away.
+
+Never read aloud. A tool name spoken to a room is noise, and a shell command
+spoken to a room is worse.
 
 ### Why the microphone stays open
 
@@ -60,6 +78,12 @@ Run an engine on `127.0.0.1:8899`, then:
 ```bash
 npm run dev     # serves this directory on :5174
 ```
+
+`scripts/dev-server.py` rather than `python3 -m http.server`, for one reason:
+the latter sends no `Cache-Control`, so a browser caches an ES module
+heuristically and an ordinary refresh can keep running the previous copy. That
+surfaced as a protocol mismatch against an engine that had already moved on,
+and looked like a client change that had not taken.
 
 Open <http://127.0.0.1:5174/demo/>. Point it elsewhere with
 `?engine=ws://host:port/ws`.

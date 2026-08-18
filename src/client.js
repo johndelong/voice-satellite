@@ -9,7 +9,7 @@
  */
 
 /** The protocol this client speaks. The engine announces its own on connect. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Capture rate. Whisper and Silero both want 16 kHz, so nothing resamples. */
 const CAPTURE_RATE = 16000;
@@ -188,9 +188,21 @@ export class VoiceSatelliteClient {
         }
         break;
       case 'activity':
-        // What the assistant is doing while it thinks. Transient by nature:
-        // renderers should replace rather than accumulate these.
-        this._emit('activity', message.text ?? '');
+        // A tool call starting or finishing. These accumulate into the record
+        // of a turn rather than replacing one another: 'started' opens an
+        // entry and 'finished' closes the one carrying the same id. The whole
+        // record is forwarded, since a renderer that wants only the summary
+        // can read `text` and one that wants the working needs the rest.
+        this._emit('activity', {
+          id: message.id ?? '',
+          phase: message.phase ?? 'started',
+          tool: message.tool ?? '',
+          text: message.text ?? '',
+          detail: message.detail ?? '',
+          result: message.result ?? '',
+          ok: message.ok ?? true,
+          ms: message.ms ?? 0,
+        });
         break;
       case 'diagnostic':
         // How a decision was reached, rather than what was said. Nothing in a
