@@ -15,6 +15,7 @@ export class NeuralVisualizer {
     this.outputFrames = [];
     this.activity = 0;
     this.hotspots = [];
+    this.connections = [];
     this.lastHotspotAt = 0;
     this.lastFrameAt = null;
     this.rotation = 0;
@@ -22,6 +23,7 @@ export class NeuralVisualizer {
     this.thinkingLevel = 0;
     this.speakingLevel = 0;
     this.listeningLevel = 0;
+    this.awakeLevel = 0;
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.points = this.createPoints();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -78,6 +80,7 @@ export class NeuralVisualizer {
   triggerActivity() {
     this.activity = Math.max(this.activity, 1);
     this.ensureHotspots(3);
+    this.createConnections(performance.now(), 2);
   }
 
   hotspotPosition() {
@@ -99,6 +102,46 @@ export class NeuralVisualizer {
         targetStrength: .6 + Math.random() * .35,
       });
     }
+  }
+
+  nearestPoint(position) {
+    let nearest = 0;
+    let nearestDistance = Infinity;
+    for (let index = 0; index < this.points.length; index += 1) {
+      const point = this.points[index];
+      const distance =
+        (point.x - position.x) ** 2 +
+        (point.y - position.y) ** 2 +
+        (point.z - position.z) ** 2;
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = index;
+      }
+    }
+    return nearest;
+  }
+
+  createConnections(now, count = 1) {
+    this.ensureHotspots(3);
+    for (let index = 0; index < count; index += 1) {
+      const fromHotspot = this.hotspots[Math.floor(Math.random() * this.hotspots.length)];
+      let toHotspot = fromHotspot;
+      while (toHotspot === fromHotspot && this.hotspots.length > 1) {
+        toHotspot = this.hotspots[Math.floor(Math.random() * this.hotspots.length)];
+      }
+      const from = this.nearestPoint(fromHotspot);
+      const to = this.nearestPoint(toHotspot);
+      if (from === to) continue;
+      this.connections.push({
+        from,
+        to,
+        born: now + index * 120,
+        life: 2500 + Math.random() * 1300,
+        phase: Math.random(),
+        bend: Math.random() * 2 - 1,
+      });
+    }
+    if (this.connections.length > 18) this.connections.splice(0, this.connections.length - 18);
   }
 
   evolveHotspots(now) {
@@ -130,6 +173,7 @@ export class NeuralVisualizer {
       const fading = this.hotspots[Math.floor(Math.random() * this.hotspots.length)];
       fading.targetStrength = 0;
     }
+    this.createConnections(now, 1 + (Math.random() > .6 ? 1 : 0));
   }
 
   updateHotspots(now, delta) {
@@ -176,40 +220,46 @@ export class NeuralVisualizer {
     const delta = this.lastFrameAt === null ? 1 / 60 : Math.min(.05, (now - this.lastFrameAt) / 1000);
     this.lastFrameAt = now;
     const stateEase = 1 - Math.exp(-delta * 2.8);
+    this.awakeLevel = lerp(this.awakeLevel, this.state === 'off' ? 0 : 1, stateEase);
     this.thinkingLevel = lerp(this.thinkingLevel, this.state === 'thinking' ? 1 : 0, stateEase);
     this.speakingLevel = lerp(this.speakingLevel, this.state === 'speaking' ? 1 : 0, stateEase);
-    this.listeningLevel = lerp(this.listeningLevel, this.state === 'listening' ? 1 : 0, stateEase);
+    const engaged = ['engaged', 'thinking', 'speaking'].includes(this.state);
+    this.listeningLevel = lerp(this.listeningLevel, engaged ? 1 : 0, stateEase);
     this.activity *= Math.exp(-delta * .72);
     this.inputEnergy *= Math.exp(-delta * 10.5);
     this.updateHotspots(now, delta);
 
     const output = this.outputLevel(now);
     const audio = lerp(this.inputEnergy, output, this.speakingLevel);
-    const ambient = .025 + this.thinkingLevel * .115 + this.listeningLevel * .025;
+    const ambient = this.awakeLevel * (.012 + this.thinkingLevel * .115 + this.listeningLevel * .03);
     const energyTarget = Math.max(audio, ambient);
     const energyEase = 1 - Math.exp(-delta * (energyTarget > this.energy ? 12 : 4.2));
     this.energy = lerp(this.energy, energyTarget, energyEase);
 
     const time = (this.reducedMotion ? 0 : now) * .001;
-    const targetSpeed = this.reducedMotion ? 0 : lerp(.045, .11, this.thinkingLevel);
+    const activeSpeed = lerp(.018, lerp(.045, .11, this.thinkingLevel), this.listeningLevel);
+    const targetSpeed = this.reducedMotion ? 0 : activeSpeed * this.awakeLevel;
     const speedEase = 1 - Math.exp(-delta * 2.2);
     this.rotationSpeed = lerp(this.rotationSpeed, targetSpeed, speedEase);
     this.rotation = (this.rotation + this.rotationSpeed * delta) % TAU;
     const rotation = this.rotation;
-    const tilt = -.14 + Math.sin(time * .11) * .05;
+    const tilt = -.14 + Math.sin(time * .11) * .05 * this.awakeLevel;
     const cosR = Math.cos(rotation), sinR = Math.sin(rotation);
     const cosT = Math.cos(tilt), sinT = Math.sin(tilt);
-    const scale = Math.min(this.width, this.height) * .275;
+    const presenceScale = lerp(.64, lerp(.87, 1, this.listeningLevel), this.awakeLevel);
+    const scale = Math.min(this.width, this.height) * .275 * presenceScale;
     const cx = this.width / 2, cy = this.height / 2;
     const projected = [];
+    const projectedByIndex = [];
 
     for (let index = 0; index < this.points.length; index += 1) {
       const point = this.points[index];
+      const motion = this.awakeLevel * lerp(.32, 1, this.listeningLevel);
       const wave =
-        Math.sin(point.y * 8 + time * 1.05 + point.seed) * .035 +
-        Math.sin((point.x + point.z) * 7 - time * .72 + point.seed * .3) * .025;
+        (Math.sin(point.y * 8 + time * 1.05 + point.seed) * .035 +
+        Math.sin((point.x + point.z) * 7 - time * .72 + point.seed * .3) * .025) * motion;
       const speechWave = Math.sin(point.y * 13 - time * 8 + point.seed) * this.energy * .1;
-      const breathe = Math.sin(time * .7 + point.seed) * .008;
+      const breathe = Math.sin(time * .7 + point.seed) * .008 * motion;
       const radial = 1 + wave + speechWave + breathe;
       let x = point.x * radial;
       let y = point.y * radial;
@@ -223,25 +273,85 @@ export class NeuralVisualizer {
         }
         activation *= Math.max(this.activity, this.thinkingLevel * .85);
       }
+      const wakeScan =
+        this.awakeLevel * (1 - this.listeningLevel) *
+        Math.exp(-((point.y - Math.sin(time * .32) * .62) ** 2) * 34) * .28;
 
       const rx = x * cosR - z * sinR;
       const rz = x * sinR + z * cosR;
       const ry = y * cosT - rz * sinT;
       const depth = y * sinT + rz * cosT;
       const perspective = 1 / (1.7 - depth * .24);
-      projected.push({
+      const projectedPoint = {
         x: cx + rx * scale * perspective * 1.72,
         y: cy + ry * scale * perspective * 1.72,
         z: depth,
-        alpha: clamp(.18 + (depth + 1) * .25 + activation * .7),
-        size: point.size * (.75 + perspective) + activation * 1.8 + this.energy * .35,
+        alpha: clamp((.18 + (depth + 1) * .25 + activation * .7 + wakeScan * .35) * lerp(.62, 1, this.awakeLevel * lerp(.55, 1, this.listeningLevel))),
+        size: point.size * (.75 + perspective) + activation * 1.8 + this.energy * .35 + wakeScan * .55,
         hue: 188 + (rx + 1) * 38 + activation * 62 + (point.band > .86 ? 28 : 0),
         activation,
-      });
+      };
+      projected.push(projectedPoint);
+      projectedByIndex[index] = projectedPoint;
     }
 
     projected.sort((a, b) => a.z - b.z);
     ctx.globalCompositeOperation = 'lighter';
+
+    // Thinking creates short-lived synapses between firing regions. Each line
+    // grows from its source, carries a signal pulse, and fades naturally while
+    // staying attached to the rotating surface.
+    const thoughtIntensity = this.awakeLevel * Math.max(this.thinkingLevel, this.activity * .8);
+    this.connections = this.connections.filter((connection) => now - connection.born < connection.life);
+    if (thoughtIntensity > .01) {
+      for (const connection of this.connections) {
+        const age = now - connection.born;
+        if (age < 0) continue;
+        const from = projectedByIndex[connection.from];
+        const to = projectedByIndex[connection.to];
+        if (!from || !to) continue;
+        const grow = this.reducedMotion ? 1 : clamp(age / 480);
+        const fade = clamp((connection.life - age) / 850);
+        const opacity = thoughtIntensity * fade * (.13 + (from.activation + to.activation) * .16);
+        const dx = to.x - from.x;
+        const dy = to.y - from.y;
+        const distance = Math.hypot(dx, dy) || 1;
+        const curve = Math.min(38, distance * .13) * connection.bend;
+        const control = {
+          x: (from.x + to.x) / 2 - (dy / distance) * curve,
+          y: (from.y + to.y) / 2 + (dx / distance) * curve,
+        };
+        const along = (position) => {
+          const inverse = 1 - position;
+          return {
+            x: inverse * inverse * from.x + 2 * inverse * position * control.x + position * position * to.x,
+            y: inverse * inverse * from.y + 2 * inverse * position * control.y + position * position * to.y,
+          };
+        };
+
+        ctx.lineWidth = .65 + thoughtIntensity * .5;
+        ctx.strokeStyle = `hsla(${lerp(from.hue, to.hue, .5)}, 100%, 68%, ${opacity})`;
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        for (let step = 1; step <= 16; step += 1) {
+          const point = along((step / 16) * grow);
+          ctx.lineTo(point.x, point.y);
+        }
+        ctx.stroke();
+
+        const pulsePosition = this.reducedMotion ? .5 : ((age / 820 + connection.phase) % 1);
+        if (pulsePosition <= grow) {
+          const pulse = along(pulsePosition);
+          ctx.shadowBlur = 13;
+          ctx.shadowColor = `hsl(${lerp(from.hue, to.hue, pulsePosition)}, 100%, 72%)`;
+          ctx.fillStyle = `hsla(${lerp(from.hue, to.hue, pulsePosition)}, 100%, 78%, ${fade * thoughtIntensity * .9})`;
+          ctx.beginPath();
+          ctx.arc(pulse.x, pulse.y, 1.2 + thoughtIntensity, 0, TAU);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        }
+      }
+    }
 
     // Sparse connections give the field anatomy without turning it into a rigid mesh.
     ctx.lineWidth = .45;
@@ -261,7 +371,10 @@ export class NeuralVisualizer {
       } else {
         ctx.shadowBlur = 0;
       }
-      ctx.fillStyle = `hsla(${point.hue}, 96%, ${62 + point.activation * 16}%, ${point.alpha})`;
+      const colorPresence = this.awakeLevel * lerp(.45, 1, this.listeningLevel);
+      const saturation = lerp(3, 96, colorPresence);
+      const lightness = lerp(49, 62 + point.activation * 16, colorPresence);
+      ctx.fillStyle = `hsla(${point.hue}, ${saturation}%, ${lightness}%, ${point.alpha})`;
       ctx.beginPath(); ctx.arc(point.x, point.y, point.size, 0, TAU); ctx.fill();
     }
     ctx.shadowBlur = 0;

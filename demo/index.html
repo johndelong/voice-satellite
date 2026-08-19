@@ -27,16 +27,12 @@
           <button id="orb" data-state="idle" aria-label="Start listening">
             <span class="sr-only">Toggle conversation</span>
           </button>
-        </div>
-        <div class="state-lockup">
-          <span class="state-rule"></span>
-          <div>
-            <p id="state">INITIALIZING</p>
-            <p id="state-detail">Establishing neural link</p>
+          <div class="sr-only" aria-live="polite">
+            <span id="state">INITIALIZING</span>
+            <span id="state-detail">Establishing neural link</span>
+            <span id="action-word">activate</span>
           </div>
-          <span class="state-rule"></span>
         </div>
-        <p class="hint">Tap the neural field to <span id="action-word">activate</span></p>
       </section>
 
       <p class="privacy"><span></span> Audio stays active for natural follow-ups</p>

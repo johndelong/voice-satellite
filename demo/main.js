@@ -34,6 +34,9 @@ const visualizer = new NeuralVisualizer(els.canvas);
 let currentSpeaker = null;
 let gallery = [];
 let unread = 0;
+let engagedUntil = 0;
+let engagementTimer = null;
+let followUpSeconds = 8;
 
 // Names keep the same color across reloads and across satellites, without a
 // central color registry. The palette stays in a restrained range so white
@@ -78,6 +81,8 @@ function renderPeople() {
 
 function render() {
   const state = client.micOpen ? client.engineState : 'off';
+  const engaged = client.micOpen && (state !== 'idle' || Date.now() < engagedUntil);
+  const visualState = state === 'off' ? 'off' : state === 'idle' ? (engaged ? 'engaged' : 'armed') : state === 'listening' ? 'engaged' : state;
   const copy = {
     off: ['STANDBY', 'Neural field dormant'],
     idle: ['ONLINE', 'Awaiting your voice'],
@@ -91,8 +96,17 @@ function render() {
   els.orb.setAttribute('aria-label', client.micOpen ? 'Stop listening' : 'Start listening');
   els.action.textContent = client.micOpen ? 'deactivate' : 'activate';
   els.micControl.textContent = client.micOpen ? 'Deactivate microphone' : 'Activate microphone';
-  document.body.dataset.engineState = state;
-  visualizer.setState(state);
+  document.body.dataset.engineState = visualState;
+  visualizer.setState(visualState);
+}
+
+function holdEngagement(seconds = Infinity) {
+  clearTimeout(engagementTimer);
+  engagedUntil = seconds === Infinity ? Infinity : Date.now() + seconds * 1000;
+  if (seconds !== Infinity) {
+    engagementTimer = setTimeout(render, seconds * 1000 + 50);
+  }
+  render();
 }
 
 function markUnread() {
@@ -152,6 +166,7 @@ client.on('connection', (status) => {
   } else render();
 });
 client.on('state', () => {
+  if (client.engineState !== 'idle') holdEngagement();
   render();
   if (client.engineState === 'thinking') visualizer.triggerActivity();
 });
@@ -160,6 +175,7 @@ client.on('audio_level', ({ source, level }) => {
 });
 client.on('audio_envelope', (envelope) => visualizer.queueOutput(envelope));
 client.on('transcript', ({ role, text, partial }) => {
+  if (role === 'user' && text) holdEngagement();
   if (partial) return partialLine(text);
   if (role === 'user') commitPartial();
   line(role, text, role === 'user' ? currentSpeaker : null);
@@ -169,6 +185,7 @@ client.on('transcript', ({ role, text, partial }) => {
   if (role === 'user') currentSpeaker = null;
 });
 client.on('error', (message) => line('error', message));
+client.on('playback_done', () => holdEngagement(followUpSeconds));
 // Tool calls land in the transcript where they happened, so the record reads in
 // order: what was asked, what the brain did to answer it, what it said. Each is
 // a <details>, collapsed — the summary is legible across a room and the working
@@ -229,7 +246,11 @@ client.on('speaker', ({ name }) => {
 });
 
 els.orb.addEventListener('click', async () => {
-  if (client.micOpen) client.closeMic();
+  if (client.micOpen) {
+    engagedUntil = 0;
+    clearTimeout(engagementTimer);
+    client.closeMic();
+  }
   else await client.openMic();
   render();
 });
@@ -367,6 +388,9 @@ client.on('diagnostic', (message) => {
     gallery = Array.isArray(message.profiles) ? message.profiles : [];
     renderPeople();
     renderProfiles();
+  }
+  if (message.kind === 'engine' && Number.isFinite(message.follow_up_seconds)) {
+    followUpSeconds = message.follow_up_seconds;
   }
 });
 
