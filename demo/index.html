@@ -20,11 +20,22 @@
       @keyframes pulse { 50% { transform:scale(1.06); } }
       @media (prefers-reduced-motion: reduce) { #orb { animation:none !important; transition:none; } }
       #state { color:var(--muted); text-transform:uppercase; letter-spacing:.1em; font-size:.8rem; }
-      #log { width:min(640px,100%); max-height:45vh; overflow-y:auto; }
-      .line { margin:.4rem 0; padding:.6rem .9rem; border-radius:.8rem; white-space:pre-wrap; }
-      .line[data-role="user"] { background:#1d2430; }
-      .line[data-role="assistant"] { background:#1a2b24; }
-      .line[data-role="error"] { background:#3a2226; color:#ffb4bd; }
+      #conversation { width:min(640px,100%); }
+      #people { display:flex; align-items:center; justify-content:center; flex-wrap:wrap;
+        gap:.45rem; margin-bottom:.65rem; min-height:1.8rem; }
+      .person { --person-color:#1d2430; display:inline-flex; align-items:center; gap:.4rem;
+        padding:.2rem .6rem .2rem .35rem; border:1px solid #ffffff18; border-radius:999px;
+        background:#171b22; color:#cbd3df; font-size:.78rem; }
+      .person::before { content:""; width:.72rem; height:.72rem; border-radius:50%;
+        background:var(--person-color); box-shadow:0 0 0 1px #ffffff26; }
+      .people-empty { color:var(--muted); font-size:.75rem; }
+      #log { max-height:45vh; overflow-y:auto; }
+      .line { position:relative; margin:.45rem 0; padding:1.45rem .9rem .65rem;
+        border-radius:.8rem; white-space:pre-wrap; background:var(--bubble-color,#1d2430); }
+      .line::before { content:attr(data-speaker); position:absolute; top:.35rem; left:.9rem;
+        color:#ffffffa8; font-size:.68rem; font-weight:650; letter-spacing:.045em;
+        line-height:1; text-transform:uppercase; }
+      .line[data-role="error"] { color:#ffb4bd; }
       .line[data-partial] { opacity:.6; font-style:italic; }
 
       /* A tool call. Quieter than either voice in the conversation: it is the
@@ -84,7 +95,10 @@
     <button id="orb" data-state="idle" aria-label="Toggle conversation"></button>
     <div id="state">connecting</div>
     <p class="hint">Tap once to open the microphone, then just speak.<br />Follow-ups need no wake phrase, and you can talk over the reply.<br /><span id="devhint">Press D for developer mode.</span></p>
-    <div id="log" aria-live="polite"></div>
+    <section id="conversation" aria-label="Conversation">
+      <div id="people" aria-label="People in the voice gallery"></div>
+      <div id="log" aria-live="polite"></div>
+    </section>
 
     <section id="dev" aria-label="Developer diagnostics">
       <h2>Now</h2>

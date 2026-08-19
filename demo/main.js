@@ -10,24 +10,70 @@ const els = {
   orb: document.getElementById('orb'),
   state: document.getElementById('state'),
   log: document.getElementById('log'),
+  people: document.getElementById('people'),
   cards: document.getElementById('cards'),
   profiles: document.getElementById('profiles'),
   events: document.getElementById('events'),
 };
 
 const client = new VoiceSatelliteClient({ url: engineUrl });
+let currentSpeaker = null;
+let gallery = [];
+
+// Names keep the same color across reloads and across satellites, without a
+// central color registry. The palette stays in a restrained range so white
+// text remains readable on every bubble.
+function speakerColor(name) {
+  let hash = 0;
+  for (const character of name) hash = (hash * 31 + character.codePointAt(0)) >>> 0;
+  return `hsl(${hash % 360} 34% 24%)`;
+}
+
+function identity(role, name) {
+  if (role === 'assistant') return { name: 'Assistant', color: '#1a2b24' };
+  if (role === 'error') return { name: 'Error', color: '#3a2226' };
+  const displayName = name || 'Guest';
+  return { name: displayName, color: name ? speakerColor(name) : '#1d2430' };
+}
+
+function labelLine(element, role, name) {
+  const person = identity(role, name);
+  element.dataset.speaker = person.name;
+  element.style.setProperty('--bubble-color', person.color);
+}
+
+function renderPeople() {
+  els.people.replaceChildren();
+  const names = ['Assistant', ...gallery.map((profile) => profile.name)];
+  for (const name of names) {
+    const person = identity(name === 'Assistant' ? 'assistant' : 'user', name);
+    const chip = document.createElement('span');
+    chip.className = 'person';
+    chip.style.setProperty('--person-color', person.color);
+    chip.textContent = name;
+    els.people.appendChild(chip);
+  }
+  if (!gallery.length) {
+    const note = document.createElement('span');
+    note.className = 'people-empty';
+    note.textContent = 'Recognized voices will appear here.';
+    els.people.appendChild(note);
+  }
+}
 
 function render() {
   els.state.textContent = client.micOpen ? client.engineState : 'off';
   els.orb.dataset.state = client.micOpen ? client.engineState : 'idle';
 }
 
-function line(role, text) {
+function line(role, text, speaker = null) {
   let last = els.log.lastElementChild;
-  if (!last || last.dataset.role !== role || last.dataset.partial) {
+  const person = identity(role, speaker);
+  if (!last || last.dataset.role !== role || last.dataset.speaker !== person.name || last.dataset.partial) {
     last = document.createElement('p');
     last.className = 'line';
     last.dataset.role = role;
+    labelLine(last, role, speaker);
     els.log.appendChild(last);
   }
   last.textContent += text;
@@ -47,6 +93,7 @@ function partialLine(text) {
     element.className = 'line';
     element.dataset.role = 'user';
     element.dataset.partial = 'true';
+    labelLine(element, 'user', currentSpeaker);
     els.log.appendChild(element);
   }
   element.textContent = text;
@@ -65,7 +112,11 @@ client.on('state', render);
 client.on('transcript', ({ role, text, partial }) => {
   if (partial) return partialLine(text);
   if (role === 'user') commitPartial();
-  line(role, text);
+  line(role, text, role === 'user' ? currentSpeaker : null);
+  // A speaker announcement belongs to one finalized utterance. Consuming it
+  // avoids carrying a previous person's name onto a later turn if recognition
+  // is unavailable and the engine has no new announcement to send.
+  if (role === 'user') currentSpeaker = null;
 });
 client.on('error', (message) => line('error', message));
 // Tool calls land in the transcript where they happened, so the record reads in
@@ -120,6 +171,9 @@ client.on('activity', (record) => {
   detail.textContent = parts.join('\n\n');
 });
 client.on('speaker', ({ name }) => {
+  currentSpeaker = name;
+  const partial = els.log.querySelector('[data-partial]');
+  if (partial) labelLine(partial, 'user', name);
   document.title = name ? `Voice satellite — ${name}` : 'Voice satellite';
 });
 
@@ -219,6 +273,23 @@ const DETAIL = {
   improved: (d) => `${d.name} improved from ${d.seconds}s`,
   gallery: (d) => d.profiles.map((p) => `${p.name}×${p.samples}`).join(', ') || 'nobody enrolled',
   engine: (d) => `wake ${d.wake ? 'on' : 'off'} · window ${d.window_seconds}s · follow-up ${d.follow_up_seconds}s`,
+  // How alike consecutive stretches of one window were. This is the number a
+  // turn will eventually be split on, and nothing acts on it yet — it is shown
+  // so the threshold gets set from this kitchen rather than from a comment.
+  // Watch it on one person talking alone: that is the floor any split has to
+  // sit above.
+  regions: (d) => {
+    const said = d.regions.map((r) => r.text).filter(Boolean);
+    const where = said.length ? ` · ${said.join(' | ')}` : ' · no boundaries, even stretches';
+    return `${d.regions.length} stretches · neighbours ${d.neighbours.join(', ')}${where}`;
+  },
+  // Each stretch scored against the profile the window matched. Comparing the
+  // stretches with each other instead read one person as two on six turns out
+  // of six and silently stopped their profile improving, so what is shown is
+  // the per-stretch scores that decided it.
+  one_voice: (d) =>
+    `${d.settled ? 'one voice' : `part of this is not ${d.against} — not learning from it`} · ` +
+    `${(d.scores ?? []).map((s) => (s === null ? '—' : s)).join(', ')} vs ${d.bar}`,
 };
 
 function event(message) {
@@ -239,7 +310,11 @@ client.on('diagnostic', (message) => {
   dev.counts[message.kind] = (dev.counts[message.kind] ?? 0) + 1;
   event(message);
   renderCards();
-  if (message.kind === 'gallery') renderProfiles();
+  if (message.kind === 'gallery') {
+    gallery = Array.isArray(message.profiles) ? message.profiles : [];
+    renderPeople();
+    renderProfiles();
+  }
 });
 
 document.addEventListener('keydown', (e) => {
@@ -251,5 +326,6 @@ document.addEventListener('keydown', (e) => {
 toggleDev(dev.on);
 renderCards();
 renderProfiles();
+renderPeople();
 
 client.connect();
