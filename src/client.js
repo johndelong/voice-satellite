@@ -85,6 +85,7 @@ export class VoiceSatelliteClient {
    *
    * Events: 'connection' (connected|disconnected), 'state' (idle|listening|
    * thinking|speaking), 'transcript' ({role, text, partial}), 'speaker',
+   * 'audio_level' ({source, level}), 'audio_envelope' ({levels, duration, delay}),
    * 'activity' (string), 'diagnostic', 'interrupt', 'duck', 'resume',
    * 'error' (string),
    * 'turn_done' (the engine has sent the last of the reply) and
@@ -308,7 +309,14 @@ export class VoiceSatelliteClient {
   }
 
   _sendAudio(samples) {
-    if (!this._micOpen || this._socket?.readyState !== WebSocket.OPEN) return;
+    if (!this._micOpen) return;
+    let energy = 0;
+    for (let i = 0; i < samples.length; i += 1) energy += samples[i] * samples[i];
+    this._emit('audio_level', {
+      source: 'input',
+      level: samples.length ? Math.sqrt(energy / samples.length) : 0,
+    });
+    if (this._socket?.readyState !== WebSocket.OPEN) return;
     const pcm = new Int16Array(samples.length);
     for (let i = 0; i < samples.length; i += 1) {
       pcm[i] = Math.max(-1, Math.min(1, samples[i])) * 32767;
@@ -397,6 +405,23 @@ export class VoiceSatelliteClient {
       this._gain.gain.setValueAtTime(1, context.currentTime);
     }
     source.start(this._playheadAt);
+    // A short RMS envelope lets a renderer move with the speech that is
+    // actually scheduled, rather than pulsing generically while in "speaking".
+    const envelopeSize = 24;
+    const bucketSize = Math.max(1, Math.ceil(channel.length / envelopeSize));
+    const levels = [];
+    for (let start = 0; start < channel.length; start += bucketSize) {
+      let energy = 0;
+      const end = Math.min(channel.length, start + bucketSize);
+      for (let i = start; i < end; i += 1) energy += channel[i] * channel[i];
+      levels.push(Math.sqrt(energy / (end - start)));
+    }
+    this._emit('audio_envelope', {
+      source: 'output',
+      levels,
+      duration: buffer.duration,
+      delay: Math.max(0, this._playheadAt - context.currentTime),
+    });
     this._playheadAt += buffer.duration;
 
     this._scheduled.push(source);

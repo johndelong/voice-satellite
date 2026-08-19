@@ -2,6 +2,7 @@
 // client holds the microphone, the playback, and the protocol, and an app with
 // its own design system would render this differently while using the same client.
 import { VoiceSatelliteClient } from '../src/index.js';
+import { NeuralVisualizer } from './neural-visualizer.js';
 
 const params = new URLSearchParams(location.search);
 const engineUrl = params.get('engine') || 'ws://127.0.0.1:8899/ws';
@@ -14,11 +15,25 @@ const els = {
   cards: document.getElementById('cards'),
   profiles: document.getElementById('profiles'),
   events: document.getElementById('events'),
+  canvas: document.getElementById('neural-canvas'),
+  connection: document.getElementById('connection-label'),
+  detail: document.getElementById('state-detail'),
+  action: document.getElementById('action-word'),
+  panel: document.getElementById('side-panel'),
+  toggle: document.getElementById('panel-toggle'),
+  close: document.getElementById('panel-close'),
+  scrim: document.getElementById('scrim'),
+  unread: document.getElementById('unread'),
+  micControl: document.getElementById('mic-control'),
+  footerStatus: document.getElementById('footer-status'),
+  clock: document.getElementById('clock'),
 };
 
 const client = new VoiceSatelliteClient({ url: engineUrl });
+const visualizer = new NeuralVisualizer(els.canvas);
 let currentSpeaker = null;
 let gallery = [];
+let unread = 0;
 
 // Names keep the same color across reloads and across satellites, without a
 // central color registry. The palette stays in a restrained range so white
@@ -62,8 +77,29 @@ function renderPeople() {
 }
 
 function render() {
-  els.state.textContent = client.micOpen ? client.engineState : 'off';
-  els.orb.dataset.state = client.micOpen ? client.engineState : 'idle';
+  const state = client.micOpen ? client.engineState : 'off';
+  const copy = {
+    off: ['STANDBY', 'Neural field dormant'],
+    idle: ['ONLINE', 'Awaiting your voice'],
+    listening: ['LISTENING', 'Voice signal acquired'],
+    thinking: ['PROCESSING', 'Synthesizing response'],
+    speaking: ['RESPONDING', 'Voice channel active'],
+  }[state] ?? [String(state).toUpperCase(), 'Neural link active'];
+  els.state.textContent = copy[0];
+  els.detail.textContent = copy[1];
+  els.orb.dataset.state = state;
+  els.orb.setAttribute('aria-label', client.micOpen ? 'Stop listening' : 'Start listening');
+  els.action.textContent = client.micOpen ? 'deactivate' : 'activate';
+  els.micControl.textContent = client.micOpen ? 'Deactivate microphone' : 'Activate microphone';
+  document.body.dataset.engineState = state;
+  visualizer.setState(state);
+}
+
+function markUnread() {
+  if (document.body.hasAttribute('data-panel-open')) return;
+  unread += 1;
+  els.unread.textContent = unread > 9 ? '9+' : String(unread);
+  els.unread.hidden = false;
 }
 
 function line(role, text, speaker = null) {
@@ -78,6 +114,7 @@ function line(role, text, speaker = null) {
   }
   last.textContent += text;
   els.log.scrollTop = els.log.scrollHeight;
+  markUnread();
 }
 
 // Speech in progress lives in its own element and is rewritten in place, so the
@@ -105,10 +142,23 @@ function commitPartial() {
 }
 
 client.on('connection', (status) => {
-  if (status === 'disconnected') els.state.textContent = 'disconnected';
-  else render();
+  const connected = status === 'connected';
+  document.body.toggleAttribute('data-connected', connected);
+  els.connection.textContent = connected ? 'LINK ONLINE' : 'LINK OFFLINE';
+  els.footerStatus.textContent = connected ? 'SYSTEM READY' : 'RECONNECTING';
+  if (!connected) {
+    els.state.textContent = 'LINK OFFLINE';
+    els.detail.textContent = 'Attempting to reconnect';
+  } else render();
 });
-client.on('state', render);
+client.on('state', () => {
+  render();
+  if (client.engineState === 'thinking') visualizer.triggerActivity();
+});
+client.on('audio_level', ({ source, level }) => {
+  if (source === 'input') visualizer.setInputLevel(level);
+});
+client.on('audio_envelope', (envelope) => visualizer.queueOutput(envelope));
 client.on('transcript', ({ role, text, partial }) => {
   if (partial) return partialLine(text);
   if (role === 'user') commitPartial();
@@ -137,6 +187,7 @@ function activityEntry(record) {
 }
 
 client.on('activity', (record) => {
+  visualizer.triggerActivity();
   // The live label keeps saying what is happening now; the entry below is the
   // record of what happened.
   els.state.textContent =
@@ -182,6 +233,8 @@ els.orb.addEventListener('click', async () => {
   else await client.openMic();
   render();
 });
+
+els.micControl.addEventListener('click', () => els.orb.click());
 
 window.addEventListener('pagehide', () => client.closeMic());
 
@@ -317,15 +370,52 @@ client.on('diagnostic', (message) => {
   }
 });
 
-document.addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() !== 'd' || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-  toggleDev(!dev.on);
+function setPanel(open) {
+  document.body.toggleAttribute('data-panel-open', open);
+  els.panel.setAttribute('aria-hidden', String(!open));
+  els.toggle.setAttribute('aria-expanded', String(open));
+  els.scrim.hidden = !open;
+  if (open) {
+    unread = 0;
+    els.unread.hidden = true;
+    els.close.focus();
+  }
+}
+
+function selectTab(name) {
+  document.querySelectorAll('.tab').forEach((tab) => {
+    const selected = tab.dataset.tab === name;
+    tab.classList.toggle('active', selected);
+    tab.setAttribute('aria-selected', String(selected));
+  });
+  document.querySelectorAll('.panel-view').forEach((view) => {
+    view.classList.toggle('active', view.dataset.view === name);
+  });
+}
+
+els.toggle.addEventListener('click', () => setPanel(true));
+els.close.addEventListener('click', () => setPanel(false));
+els.scrim.addEventListener('click', () => setPanel(false));
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => selectTab(tab.dataset.tab));
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') setPanel(false);
+  if (event.key.toLowerCase() !== 'd' || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+  setPanel(true);
+  selectTab('diagnostics');
 });
 
-toggleDev(dev.on);
+function updateClock() {
+  els.clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+updateClock();
+setInterval(updateClock, 15000);
+
 renderCards();
 renderProfiles();
 renderPeople();
+render();
 
 client.connect();

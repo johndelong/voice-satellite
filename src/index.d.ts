@@ -41,6 +41,21 @@ export interface Activity {
   ms: number;
 }
 
+export interface AudioLevel {
+  source: 'input';
+  /** Root-mean-square signal level, normally between zero and one. */
+  level: number;
+}
+
+export interface AudioEnvelope {
+  source: 'output';
+  /** RMS levels spread evenly across this scheduled audio chunk. */
+  levels: number[];
+  duration: number;
+  /** Seconds until the listener will hear the start of this chunk. */
+  delay: number;
+}
+
 export interface VoiceSatelliteEvents {
   speaker: Speaker;
   diagnostic: Diagnostic;
@@ -49,6 +64,10 @@ export interface VoiceSatelliteEvents {
   connection: ConnectionStatus;
   state: EngineState;
   transcript: Transcript;
+  /** Live microphone energy for input-reactive interfaces. */
+  audio_level: AudioLevel;
+  /** Time-aligned assistant audio energy for output-reactive interfaces. */
+  audio_envelope: AudioEnvelope;
   interrupt: void;
   /** Someone started talking over the reply; it has quietened, not stopped. */
   duck: void;

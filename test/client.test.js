@@ -123,6 +123,24 @@ describe('subscriptions', () => {
 });
 
 describe('playback', () => {
+  it('exposes a time-aligned envelope for audio-reactive interfaces', () => {
+    const { socket, client } = connected();
+    const envelopes = [];
+    client.on('audio_envelope', (envelope) => envelopes.push(envelope));
+    socket.deliver({
+      type: 'audio',
+      pcm16: pcm16Base64(new Float32Array(2400).fill(0.5)),
+      sample_rate: 24000,
+    });
+
+    assert.equal(envelopes.length, 1);
+    assert.equal(envelopes[0].source, 'output');
+    assert.equal(envelopes[0].duration, 0.1);
+    assert.ok(envelopes[0].delay >= 0);
+    assert.ok(envelopes[0].levels.every((level) => level > 0.49 && level < 0.51));
+    client.disconnect();
+  });
+
   it('schedules chunks back to back so speech has no gaps', () => {
     const { socket, client } = connected();
     const chunk = pcm16Base64(new Float32Array(2400).fill(0.5)); // 0.1s at 24 kHz
@@ -182,6 +200,19 @@ describe('playback', () => {
 });
 
 describe('microphone', () => {
+  it('exposes microphone energy for listening animations', async () => {
+    const { client } = connected();
+    const levels = [];
+    client.on('audio_level', (event) => levels.push(event));
+    await client.openMic();
+    client._micNode.port.onmessage({ data: new Float32Array([0.5, -0.5]) });
+
+    assert.equal(levels.length, 1);
+    assert.equal(levels[0].source, 'input');
+    assert.equal(levels[0].level, 0.5);
+    client.disconnect();
+  });
+
   it('captures at 16 kHz with echo cancellation', async () => {
     const { client } = connected();
     await client.openMic();

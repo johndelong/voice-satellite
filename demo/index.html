@@ -3,111 +3,92 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Voice satellite demo</title>
-    <style>
-      :root { color-scheme: dark; --bg:#12151b; --fg:#e8ecf2; --muted:#7c8798; --accent:#6ea8fe; --speaking:#7ee0a8; }
-      * { box-sizing: border-box; }
-      body { margin:0; min-height:100vh; background:var(--bg); color:var(--fg);
-        font:16px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-        display:flex; flex-direction:column; align-items:center; gap:1.5rem; padding:2rem 1rem; }
-      #orb { width:180px; height:180px; border-radius:50%; border:none; cursor:pointer;
-        background:#1d2430; box-shadow:0 0 0 2px #2b3444;
-        transition:transform .2s ease, box-shadow .3s ease, background .3s ease; }
-      #orb[data-state="listening"] { background:#24344f; box-shadow:0 0 0 3px var(--accent), 0 0 48px #6ea8fe55; }
-      #orb[data-state="thinking"]  { background:#2a2b3f; box-shadow:0 0 0 3px #9a8cff; }
-      #orb[data-state="speaking"]  { background:#1f3a2e; box-shadow:0 0 0 3px var(--speaking); animation:pulse 1.4s ease-in-out infinite; }
-      #orb:focus-visible { outline:3px solid var(--fg); outline-offset:4px; }
-      @keyframes pulse { 50% { transform:scale(1.06); } }
-      @media (prefers-reduced-motion: reduce) { #orb { animation:none !important; transition:none; } }
-      #state { color:var(--muted); text-transform:uppercase; letter-spacing:.1em; font-size:.8rem; }
-      #conversation { width:min(640px,100%); }
-      #people { display:flex; align-items:center; justify-content:center; flex-wrap:wrap;
-        gap:.45rem; margin-bottom:.65rem; min-height:1.8rem; }
-      .person { --person-color:#1d2430; display:inline-flex; align-items:center; gap:.4rem;
-        padding:.2rem .6rem .2rem .35rem; border:1px solid #ffffff18; border-radius:999px;
-        background:#171b22; color:#cbd3df; font-size:.78rem; }
-      .person::before { content:""; width:.72rem; height:.72rem; border-radius:50%;
-        background:var(--person-color); box-shadow:0 0 0 1px #ffffff26; }
-      .people-empty { color:var(--muted); font-size:.75rem; }
-      #log { max-height:45vh; overflow-y:auto; }
-      .line { position:relative; margin:.45rem 0; padding:1.45rem .9rem .65rem;
-        border-radius:.8rem; white-space:pre-wrap; background:var(--bubble-color,#1d2430); }
-      .line::before { content:attr(data-speaker); position:absolute; top:.35rem; left:.9rem;
-        color:#ffffffa8; font-size:.68rem; font-weight:650; letter-spacing:.045em;
-        line-height:1; text-transform:uppercase; }
-      .line[data-role="error"] { color:#ffb4bd; }
-      .line[data-partial] { opacity:.6; font-style:italic; }
-
-      /* A tool call. Quieter than either voice in the conversation: it is the
-         working, not the exchange, and it sits inline so the record reads in
-         the order it happened. */
-      .line.tool { background:#191d24; color:var(--muted); font-size:.9rem; padding:.45rem .9rem; }
-      .line.tool summary { cursor:pointer; list-style:none; }
-      .line.tool summary::marker, .line.tool summary::-webkit-details-marker { display:none; }
-      .line.tool summary::before { content:"▸ "; }
-      .line.tool[open] summary::before { content:"▾ "; }
-      .line.tool[data-running] summary::before { content:"◌ "; }
-      .line.tool[data-ok="false"] { color:#ffb4bd; }
-      .line.tool .detail {
-        margin:.5rem 0 .1rem; padding-left:1rem; border-left:2px solid #2b3240;
-        font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:.85rem;
-        white-space:pre-wrap; overflow-wrap:anywhere; max-height:14rem; overflow-y:auto;
-      }
-      .line.tool .detail:empty { display:none; }
-      @media (prefers-reduced-motion: no-preference) {
-        .line.tool[data-running] summary::before { animation:pulse 1.4s ease-in-out infinite; display:inline-block; }
-      }
-      .hint { color:var(--muted); font-size:.85rem; text-align:center; }
-
-      /* Developer mode. Hidden entirely unless asked for, so the ordinary
-         screen stays a screen anyone in the house can walk up to. */
-      body[data-dev] { max-width:none; }
-      #dev { display:none; width:min(960px,100%); }
-      body[data-dev] #dev { display:block; }
-      #dev h2 { font-size:.7rem; text-transform:uppercase; letter-spacing:.12em;
-        color:var(--muted); margin:1.2rem 0 .4rem; }
-      .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.6rem; }
-      .card { background:#1a2029; border:1px solid #262f3d; border-radius:.7rem; padding:.6rem .8rem; }
-      .card .k { color:var(--muted); font-size:.7rem; text-transform:uppercase; letter-spacing:.08em; }
-      .card .v { font-size:1.15rem; font-variant-numeric:tabular-nums; }
-      .card .sub { color:var(--muted); font-size:.75rem; font-variant-numeric:tabular-nums; }
-      /* A score means nothing without the bar it had to clear, so they share a track. */
-      .meter { position:relative; height:6px; margin-top:.45rem; border-radius:3px; background:#0f141b; overflow:hidden; }
-      .meter i { position:absolute; inset:0 auto 0 0; background:var(--accent); }
-      .meter b { position:absolute; top:-2px; bottom:-2px; width:2px; background:#ffb454; }
-      #events { max-height:34vh; overflow-y:auto; border:1px solid #262f3d; border-radius:.7rem; }
-      #events div { display:grid; grid-template-columns:5.5rem 7rem 1fr; gap:.6rem;
-        padding:.35rem .7rem; border-top:1px solid #1d242f; font-size:.8rem;
-        font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
-      #events div:first-child { border-top:none; }
-      #events time { color:var(--muted); font-variant-numeric:tabular-nums; }
-      #events .kind { color:var(--accent); }
-      #events .kind[data-kind="discarded"] { color:#ffb4bd; }
-      #events .kind[data-kind="learned"], #events .kind[data-kind="improved"] { color:var(--speaking); }
-      #events .detail { color:var(--fg); word-break:break-word; }
-      table.profiles { width:100%; border-collapse:collapse; font-size:.85rem; }
-      table.profiles th { text-align:left; color:var(--muted); font-weight:400; font-size:.7rem;
-        text-transform:uppercase; letter-spacing:.08em; }
-      table.profiles td, table.profiles th { padding:.3rem .5rem; border-top:1px solid #1d242f; }
-    </style>
+    <meta name="theme-color" content="#03050b" />
+    <title>Voice Satellite</title>
+    <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <button id="orb" data-state="idle" aria-label="Toggle conversation"></button>
-    <div id="state">connecting</div>
-    <p class="hint">Tap once to open the microphone, then just speak.<br />Follow-ups need no wake phrase, and you can talk over the reply.<br /><span id="devhint">Press D for developer mode.</span></p>
-    <section id="conversation" aria-label="Conversation">
-      <div id="people" aria-label="People in the voice gallery"></div>
-      <div id="log" aria-live="polite"></div>
-    </section>
+    <main class="stage">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Voice Satellite home">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span><strong>VOICE</strong><small>SATELLITE</small></span>
+        </a>
+        <div class="system-status">
+          <span id="clock">--:--</span>
+          <span class="connection"><i></i><span id="connection-label">CONNECTING</span></span>
+        </div>
+      </header>
 
-    <section id="dev" aria-label="Developer diagnostics">
-      <h2>Now</h2>
-      <div class="cards" id="cards"></div>
-      <h2>Enrolled voices</h2>
-      <div id="profiles"></div>
-      <h2>Events</h2>
-      <div id="events"></div>
-    </section>
+      <section class="presence" aria-label="Voice assistant">
+        <div class="visual-wrap">
+          <canvas id="neural-canvas" aria-hidden="true"></canvas>
+          <div class="visual-halo" aria-hidden="true"></div>
+          <button id="orb" data-state="idle" aria-label="Start listening">
+            <span class="sr-only">Toggle conversation</span>
+          </button>
+        </div>
+        <div class="state-lockup">
+          <span class="state-rule"></span>
+          <div>
+            <p id="state">INITIALIZING</p>
+            <p id="state-detail">Establishing neural link</p>
+          </div>
+          <span class="state-rule"></span>
+        </div>
+        <p class="hint">Tap the neural field to <span id="action-word">activate</span></p>
+      </section>
+
+      <p class="privacy"><span></span> Audio stays active for natural follow-ups</p>
+    </main>
+
+    <button id="panel-toggle" class="panel-toggle" aria-label="Open conversation panel" aria-controls="side-panel" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.75h14M5 12h9M5 17.25h11" /></svg>
+      <span id="unread" class="unread" hidden>0</span>
+    </button>
+
+    <div id="scrim" class="scrim" hidden></div>
+    <aside id="side-panel" class="side-panel" aria-label="Conversation and diagnostics" aria-hidden="true">
+      <header class="panel-header">
+        <div>
+          <span class="eyebrow">NEURAL LINK</span>
+          <h1>Session</h1>
+        </div>
+        <button id="panel-close" class="icon-button" aria-label="Close panel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+
+      <nav class="tabs" aria-label="Panel views">
+        <button class="tab active" data-tab="conversation" aria-selected="true">Conversation</button>
+        <button class="tab" data-tab="diagnostics" aria-selected="false">Diagnostics</button>
+      </nav>
+
+      <section class="panel-view active" data-view="conversation" aria-label="Live conversation">
+        <div id="people" class="people" aria-label="People in the voice gallery"></div>
+        <div id="log" class="log" aria-live="polite"></div>
+        <div id="empty-conversation" class="empty-state">
+          <span class="empty-glyph"><i></i><i></i><i></i></span>
+          <p>Conversation is standing by</p>
+          <small>Your live transcript will appear here.</small>
+        </div>
+      </section>
+
+      <section class="panel-view diagnostics" data-view="diagnostics" aria-label="Developer diagnostics">
+        <h2>Live telemetry</h2>
+        <div class="cards" id="cards"></div>
+        <h2>Enrolled voices</h2>
+        <div id="profiles"></div>
+        <h2>Event stream</h2>
+        <div id="events" class="events"></div>
+      </section>
+
+      <footer class="panel-footer">
+        <span><i></i> <span id="footer-status">SYSTEM READY</span></span>
+        <button id="mic-control" type="button">Activate microphone</button>
+      </footer>
+    </aside>
+
     <script type="module" src="./main.js"></script>
   </body>
 </html>
