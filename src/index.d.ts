@@ -51,6 +51,8 @@ export interface AudioEnvelope {
   source: 'output';
   /** RMS levels spread evenly across this scheduled audio chunk. */
   levels: number[];
+  /** Twenty-millisecond PCM windows sampled for lightweight waveform rendering. */
+  waveforms: number[][];
   duration: number;
   /** Seconds until the listener will hear the start of this chunk. */
   delay: number;

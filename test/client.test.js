@@ -138,6 +138,8 @@ describe('playback', () => {
     assert.equal(envelopes[0].duration, 0.1);
     assert.ok(envelopes[0].delay >= 0);
     assert.ok(envelopes[0].levels.every((level) => level > 0.49 && level < 0.51));
+    assert.ok(envelopes[0].waveforms.length > 0);
+    assert.equal(envelopes[0].waveforms[0].length, 96);
     client.disconnect();
   });
 

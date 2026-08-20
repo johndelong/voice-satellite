@@ -416,9 +416,25 @@ export class VoiceSatelliteClient {
       for (let i = start; i < end; i += 1) energy += channel[i] * channel[i];
       levels.push(Math.sqrt(energy / (end - start)));
     }
+    // Short, evenly sampled PCM windows preserve the actual shape/frequency of
+    // the voice for renderers that draw a waveform. Twenty milliseconds holds
+    // a few cycles of ordinary speech without turning the event into raw audio.
+    const waveformFrameSize = Math.max(1, Math.round(sampleRate * .02));
+    const waveformSamples = 96;
+    const waveforms = [];
+    for (let start = 0; start < channel.length; start += waveformFrameSize) {
+      const end = Math.min(channel.length, start + waveformFrameSize);
+      const waveform = [];
+      for (let index = 0; index < waveformSamples; index += 1) {
+        const source = start + Math.min(end - start - 1, Math.floor((index / waveformSamples) * (end - start)));
+        waveform.push(channel[source]);
+      }
+      waveforms.push(waveform);
+    }
     this._emit('audio_envelope', {
       source: 'output',
       levels,
+      waveforms,
       duration: buffer.duration,
       delay: Math.max(0, this._playheadAt - context.currentTime),
     });

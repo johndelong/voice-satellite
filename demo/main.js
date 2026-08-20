@@ -11,7 +11,6 @@ const els = {
   orb: document.getElementById('orb'),
   state: document.getElementById('state'),
   log: document.getElementById('log'),
-  people: document.getElementById('people'),
   cards: document.getElementById('cards'),
   profiles: document.getElementById('profiles'),
   events: document.getElementById('events'),
@@ -32,7 +31,6 @@ const els = {
 const client = new VoiceSatelliteClient({ url: engineUrl });
 const visualizer = new NeuralVisualizer(els.canvas);
 let currentSpeaker = null;
-let gallery = [];
 let unread = 0;
 let engagedUntil = 0;
 let engagementTimer = null;
@@ -58,25 +56,6 @@ function labelLine(element, role, name) {
   const person = identity(role, name);
   element.dataset.speaker = person.name;
   element.style.setProperty('--bubble-color', person.color);
-}
-
-function renderPeople() {
-  els.people.replaceChildren();
-  const names = ['Assistant', ...gallery.map((profile) => profile.name)];
-  for (const name of names) {
-    const person = identity(name === 'Assistant' ? 'assistant' : 'user', name);
-    const chip = document.createElement('span');
-    chip.className = 'person';
-    chip.style.setProperty('--person-color', person.color);
-    chip.textContent = name;
-    els.people.appendChild(chip);
-  }
-  if (!gallery.length) {
-    const note = document.createElement('span');
-    note.className = 'people-empty';
-    note.textContent = 'Recognized voices will appear here.';
-    els.people.appendChild(note);
-  }
 }
 
 function render() {
@@ -175,7 +154,11 @@ client.on('audio_level', ({ source, level }) => {
 });
 client.on('audio_envelope', (envelope) => visualizer.queueOutput(envelope));
 client.on('transcript', ({ role, text, partial }) => {
-  if (role === 'user' && text) holdEngagement();
+  // Hands-free capture produces provisional transcripts before the engine has
+  // decided whether the wake phrase was present. Only a final user transcript
+  // has passed that gate; waking the visual field on a partial makes ordinary
+  // background speech look like an accepted request.
+  if (role === 'user' && text && !partial) holdEngagement();
   if (partial) return partialLine(text);
   if (role === 'user') commitPartial();
   line(role, text, role === 'user' ? currentSpeaker : null);
@@ -385,8 +368,6 @@ client.on('diagnostic', (message) => {
   event(message);
   renderCards();
   if (message.kind === 'gallery') {
-    gallery = Array.isArray(message.profiles) ? message.profiles : [];
-    renderPeople();
     renderProfiles();
   }
   if (message.kind === 'engine' && Number.isFinite(message.follow_up_seconds)) {
@@ -439,7 +420,6 @@ setInterval(updateClock, 15000);
 
 renderCards();
 renderProfiles();
-renderPeople();
 render();
 
 client.connect();

@@ -11,6 +11,8 @@ export class NeuralVisualizer {
     this.count = matchMedia('(max-width: 650px)').matches ? Math.round(count * .68) : count;
     this.state = 'idle';
     this.energy = 0;
+    this.audioMotion = 0;
+    this.voiceOrbit = 0;
     this.inputEnergy = 0;
     this.outputFrames = [];
     this.activity = 0;
@@ -24,6 +26,8 @@ export class NeuralVisualizer {
     this.speakingLevel = 0;
     this.listeningLevel = 0;
     this.awakeLevel = 0;
+    this.engagementBurst = 0;
+    this.engagementBurstAt = null;
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.points = this.createPoints();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -65,15 +69,18 @@ export class NeuralVisualizer {
   setState(state) {
     const next = state || 'idle';
     if (next === this.state) return;
+    const wasQuiet = this.state === 'off' || this.state === 'armed';
+    const becomesActive = next !== 'off' && next !== 'armed';
+    if (wasQuiet && becomesActive) this.engagementBurstAt = performance.now();
     this.state = next;
     if (next === 'thinking') this.ensureHotspots(3);
   }
 
   setInputLevel(level) { this.inputEnergy = Math.max(this.inputEnergy, clamp(level * 4.2)); }
 
-  queueOutput({ levels = [], duration = 0, delay = 0 }) {
+  queueOutput({ levels = [], waveforms = [], duration = 0, delay = 0 }) {
     const starts = performance.now() + Math.max(0, delay * 1000);
-    this.outputFrames.push({ levels, starts, duration: duration * 1000 });
+    this.outputFrames.push({ levels, waveforms, starts, duration: duration * 1000 });
     if (this.outputFrames.length > 24) this.outputFrames.shift();
   }
 
@@ -209,6 +216,49 @@ export class NeuralVisualizer {
     return clamp(level * 3.4);
   }
 
+  outputWaveform(now) {
+    for (const frame of this.outputFrames) {
+      if (now < frame.starts || now > frame.starts + frame.duration || !frame.waveforms?.length) continue;
+      const position = clamp((now - frame.starts) / frame.duration);
+      return frame.waveforms[Math.min(frame.waveforms.length - 1, Math.floor(position * frame.waveforms.length))];
+    }
+    return null;
+  }
+
+  drawVoiceOrbit(ctx, cx, cy, radius) {
+    if (this.voiceOrbit < .008) return;
+    const waveform = this.currentWaveform;
+    const peak = waveform?.reduce((largest, sample) => Math.max(largest, Math.abs(sample)), 0) ?? 0;
+    const alpha = this.voiceOrbit * .46;
+    const gradient = ctx.createLinearGradient(cx - radius, cy, cx + radius, cy);
+    gradient.addColorStop(0, `hsla(188, 100%, 67%, ${alpha})`);
+    gradient.addColorStop(.52, `hsla(226, 100%, 69%, ${alpha})`);
+    gradient.addColorStop(1, `hsla(307, 100%, 68%, ${alpha})`);
+    ctx.strokeStyle = gradient;
+    ctx.lineWidth = .55 + this.audioMotion * .25;
+    ctx.shadowBlur = 3 + this.audioMotion * 3;
+    ctx.shadowColor = `rgba(88, 221, 255, ${alpha})`;
+
+    ctx.beginPath();
+    const steps = waveform?.length ?? 96;
+    for (let step = 0; step <= steps; step += 1) {
+      const progress = step / steps;
+      const angle = progress * TAU;
+      const sample = waveform?.[step % steps] ?? 0;
+      // Normalize only the shape; the scheduled RMS envelope still controls
+      // visual strength. Tapering the ends closes the PCM slice without a seam.
+      const taper = Math.sin(progress * Math.PI) ** .65;
+      const displacement = peak > .001 ? (sample / peak) * taper * (3 + this.audioMotion * 13) : 0;
+      const waveformRadius = radius + displacement;
+      const x = cx + Math.cos(angle) * waveformRadius;
+      const y = cy + Math.sin(angle) * waveformRadius;
+      if (step === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
   frame(now) {
     const ctx = this.context;
     ctx.clearRect(0, 0, this.width, this.height);
@@ -226,18 +276,39 @@ export class NeuralVisualizer {
     const engaged = ['engaged', 'thinking', 'speaking'].includes(this.state);
     this.listeningLevel = lerp(this.listeningLevel, engaged ? 1 : 0, stateEase);
     this.activity *= Math.exp(-delta * .72);
+    if (this.engagementBurstAt !== null) {
+      const burstAge = Math.max(0, (now - this.engagementBurstAt) / 1000);
+      const attackProgress = clamp(burstAge / .32);
+      const smoothAttack = attackProgress * attackProgress * (3 - 2 * attackProgress);
+      const decay = Math.exp(-Math.max(0, burstAge - .32) * 1.65);
+      this.engagementBurst = smoothAttack * decay;
+      if (burstAge > 4) {
+        this.engagementBurst = 0;
+        this.engagementBurstAt = null;
+      }
+    }
     this.inputEnergy *= Math.exp(-delta * 10.5);
     this.updateHotspots(now, delta);
 
     const output = this.outputLevel(now);
-    const audio = lerp(this.inputEnergy, output, this.speakingLevel);
+    this.currentWaveform = this.outputWaveform(now);
+    const orbitTarget = this.speakingLevel * clamp(output * 3.6);
+    const orbitEase = 1 - Math.exp(-delta * (orbitTarget > this.voiceOrbit ? 15 : 3.2));
+    this.voiceOrbit = lerp(this.voiceOrbit, orbitTarget, orbitEase);
+    // The microphone is always open in wake-word mode, but ambient sound must
+    // not wake the visual field. Input energy only reaches the animation after
+    // the engine has moved into an engaged/listening state.
+    const engagedInput = this.inputEnergy * this.listeningLevel;
+    const audio = clamp(lerp(engagedInput, output * 1.35, this.speakingLevel));
+    const audioEase = 1 - Math.exp(-delta * (audio > this.audioMotion ? 18 : 6.5));
+    this.audioMotion = lerp(this.audioMotion, audio, audioEase);
     const ambient = this.awakeLevel * (.012 + this.thinkingLevel * .115 + this.listeningLevel * .03);
     const energyTarget = Math.max(audio, ambient);
     const energyEase = 1 - Math.exp(-delta * (energyTarget > this.energy ? 12 : 4.2));
     this.energy = lerp(this.energy, energyTarget, energyEase);
 
     const time = (this.reducedMotion ? 0 : now) * .001;
-    const activeSpeed = lerp(.018, lerp(.045, .11, this.thinkingLevel), this.listeningLevel);
+    const activeSpeed = lerp(.018, lerp(.045, .16, this.thinkingLevel), this.listeningLevel);
     const targetSpeed = this.reducedMotion ? 0 : activeSpeed * this.awakeLevel;
     const speedEase = 1 - Math.exp(-delta * 2.2);
     this.rotationSpeed = lerp(this.rotationSpeed, targetSpeed, speedEase);
@@ -246,7 +317,9 @@ export class NeuralVisualizer {
     const tilt = -.14 + Math.sin(time * .11) * .05 * this.awakeLevel;
     const cosR = Math.cos(rotation), sinR = Math.sin(rotation);
     const cosT = Math.cos(tilt), sinT = Math.sin(tilt);
-    const presenceScale = lerp(.64, lerp(.87, 1, this.listeningLevel), this.awakeLevel);
+    const presenceScale =
+      lerp(.64, lerp(.87, 1.1, this.listeningLevel), this.awakeLevel) +
+      this.engagementBurst * .08;
     const scale = Math.min(this.width, this.height) * .275 * presenceScale;
     const cx = this.width / 2, cy = this.height / 2;
     const projected = [];
@@ -254,13 +327,19 @@ export class NeuralVisualizer {
 
     for (let index = 0; index < this.points.length; index += 1) {
       const point = this.points[index];
+      // Listening and thinking share the same slow organic surface flow.
+      // Sharper rhythmic deformation is kept separate below and belongs only
+      // to actual sound.
       const motion = this.awakeLevel * lerp(.32, 1, this.listeningLevel);
       const wave =
         (Math.sin(point.y * 8 + time * 1.05 + point.seed) * .035 +
         Math.sin((point.x + point.z) * 7 - time * .72 + point.seed * .3) * .025) * motion;
-      const speechWave = Math.sin(point.y * 13 - time * 8 + point.seed) * this.energy * .1;
+      const speechStrength = this.audioMotion * lerp(.075, .24, this.speakingLevel);
+      const speechWave = Math.sin(point.y * 13 - time * 9.5 + point.seed) * speechStrength;
+      const audioExpansion = this.audioMotion * lerp(.008, .045, this.speakingLevel);
       const breathe = Math.sin(time * .7 + point.seed) * .008 * motion;
-      const radial = 1 + wave + speechWave + breathe;
+      const awakening = this.engagementBurst * (.075 + Math.sin(point.seed * 1.7 + time * 3.2) * .035);
+      const radial = 1 + wave + speechWave + audioExpansion + breathe + awakening;
       let x = point.x * radial;
       let y = point.y * radial;
       let z = point.z * radial;
@@ -297,6 +376,7 @@ export class NeuralVisualizer {
 
     projected.sort((a, b) => a.z - b.z);
     ctx.globalCompositeOperation = 'lighter';
+    const orbitRadius = scale * 1.13;
 
     // Thinking creates short-lived synapses between firing regions. Each line
     // grows from its source, carries a signal pulse, and fades naturally while
@@ -377,6 +457,9 @@ export class NeuralVisualizer {
       ctx.fillStyle = `hsla(${point.hue}, ${saturation}%, ${lightness}%, ${point.alpha})`;
       ctx.beginPath(); ctx.arc(point.x, point.y, point.size, 0, TAU); ctx.fill();
     }
+    // Kept fully visible over the field: this is emitted voice, not a physical
+    // hoop passing behind the sphere.
+    this.drawVoiceOrbit(ctx, cx, cy, orbitRadius);
     ctx.shadowBlur = 0;
     ctx.globalCompositeOperation = 'source-over';
     this.animation = requestAnimationFrame(this.frame);
