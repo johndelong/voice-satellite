@@ -58,6 +58,11 @@ client.closeMic();
 Echo cancellation is then the host's job: without it the engine hears its own
 replies and interrupts itself.
 
+A host with its own wake word should call `client.startTurn()` when it fires,
+before pushing the audio that follows. Otherwise the engine decides from the
+transcript whether it was addressed, and a misheard name ("Kate Jarvis")
+throws the request away even though the device already heard the wake word.
+
 The client holds no UI. `demo/` is one rendering of it; an application with its
 own design system writes another against the same events.
 

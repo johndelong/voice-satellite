@@ -340,6 +340,13 @@ describe('external microphone', () => {
 });
 
 describe('manual turn submission', () => {
+  it('sends start_turn on request', () => {
+    const { client, socket } = connected();
+    client.startTurn();
+    assert.ok(socket.sentTypes.includes('start_turn'));
+    client.disconnect();
+  });
+
   it('sends end_turn on request', () => {
     const { client, socket } = connected();
     client.endTurn();

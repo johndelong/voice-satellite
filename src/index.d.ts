@@ -102,6 +102,8 @@ export declare class VoiceSatelliteClient {
   /** 16 kHz mono PCM16 captured by the host; only after openMic({ external: true }). */
   pushAudio(pcm: Int16Array): void;
   closeMic(): void;
+  /** The next speech is addressed to the assistant; no name needed in it. */
+  startTurn(): void;
   endTurn(): void;
   stopPlayback(): void;
 }

@@ -391,6 +391,18 @@ export class VoiceSatelliteClient {
     }
   }
 
+  /**
+   * Tell the engine the next speech is addressed to it, without needing the
+   * assistant's name in the transcript. For a host that has already decided
+   * that — a wake word heard on the device, or a button — so the engine does
+   * not second-guess it from a transcript that may have misheard the name.
+   */
+  startTurn() {
+    if (this._socket?.readyState === WebSocket.OPEN) {
+      this._socket.send(JSON.stringify({ type: 'start_turn' }));
+    }
+  }
+
   /** Submit the turn now instead of waiting for the engine to detect the end. */
   endTurn() {
     if (this._socket?.readyState === WebSocket.OPEN) {
