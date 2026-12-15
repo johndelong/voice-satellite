@@ -38,6 +38,12 @@ await client.openMic();   // stays open, including while the assistant speaks
 client.closeMic();        // releases the device and stops playback
 ```
 
+### Showing what the brain reports about itself
+
+`status` carries lines like "recalled 1 memory" or "skill updated": the brain
+describing its own working rather than answering. Show them if you like, but
+never speak them; read aloud, they are indistinguishable from an answer.
+
 ### Audio captured by the host
 
 A native app, or a page served over plain HTTP where `getUserMedia` is not

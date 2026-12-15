@@ -271,6 +271,18 @@ describe('microphone', () => {
   });
 });
 
+describe('brain status', () => {
+  it('reports status separately from what the assistant says', () => {
+    const { client, socket, events } = connected();
+    const status = [];
+    client.on('status', (s) => status.push(s));
+    socket.deliver({ type: 'status', text: '🧠 Holographic — recalled 1 memory' });
+    assert.deepEqual(status, [{ text: '🧠 Holographic — recalled 1 memory' }]);
+    assert.deepEqual(events.transcript, [], 'a status line was treated as speech');
+    client.disconnect();
+  });
+});
+
 describe('external microphone', () => {
   it('opens without asking the browser for a microphone', async () => {
     navigator.mediaDevices.getUserMedia = async () => {

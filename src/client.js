@@ -9,7 +9,7 @@
  */
 
 /** The protocol this client speaks. The engine announces its own on connect. */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Capture rate. Whisper and Silero both want 16 kHz, so nothing resamples. */
 const CAPTURE_RATE = 16000;
@@ -86,7 +86,7 @@ export class VoiceSatelliteClient {
    * Events: 'connection' (connected|disconnected), 'state' (idle|listening|
    * thinking|speaking), 'transcript' ({role, text, partial}), 'speaker',
    * 'audio_level' ({source, level}), 'audio_envelope' ({levels, duration, delay}),
-   * 'activity' (string), 'diagnostic', 'interrupt', 'duck', 'resume',
+   * 'activity' (string), 'status' ({text}), 'diagnostic', 'interrupt', 'duck', 'resume',
    * 'error' (string),
    * 'turn_done' (the engine has sent the last of the reply) and
    * 'playback_done' (the listener has now actually heard it, which is much
@@ -204,6 +204,11 @@ export class VoiceSatelliteClient {
           ok: message.ok ?? true,
           ms: message.ms ?? 0,
         });
+        break;
+      case 'status':
+        // The brain reporting on itself: a memory recalled, a skill updated.
+        // Never an answer, so never to be spoken; a screen may show it.
+        this._emit('status', { text: message.text ?? '' });
         break;
       case 'diagnostic':
         // How a decision was reached, rather than what was said. Nothing in a

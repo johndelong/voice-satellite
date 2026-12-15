@@ -63,6 +63,8 @@ export interface VoiceSatelliteEvents {
   diagnostic: Diagnostic;
   /** A tool call starting or finishing; accumulates into the record of a turn. */
   activity: Activity;
+  /** The brain reporting on itself, never an answer: show it, do not speak it. */
+  status: { text: string };
   connection: ConnectionStatus;
   state: EngineState;
   transcript: Transcript;
