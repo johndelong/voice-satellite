@@ -95,7 +95,10 @@ export declare class VoiceSatelliteClient {
 
   connect(): void;
   disconnect(): void;
-  openMic(): Promise<void>;
+  /** With `external`, audio comes from pushAudio() instead of a browser microphone. */
+  openMic(options?: { external?: boolean }): Promise<void>;
+  /** 16 kHz mono PCM16 captured by the host; only after openMic({ external: true }). */
+  pushAudio(pcm: Int16Array): void;
   closeMic(): void;
   endTurn(): void;
   stopPlayback(): void;

@@ -271,6 +271,62 @@ describe('microphone', () => {
   });
 });
 
+describe('external microphone', () => {
+  it('opens without asking the browser for a microphone', async () => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new Error('getUserMedia should not be called');
+    };
+    const { client } = connected();
+    await client.openMic({ external: true });
+    assert.equal(client.micOpen, true);
+    assert.equal(FakeAudioContext.instances.length, 0, 'opened a capture context');
+    client.disconnect();
+  });
+
+  it('forwards pushed PCM16 unchanged', async () => {
+    const { client, socket } = connected();
+    await client.openMic({ external: true });
+    client.pushAudio(new Int16Array([0, 1000, -32768, 32767]));
+
+    const frame = socket.sent.find((m) => m.type === 'audio');
+    assert.ok(frame, 'no audio frame sent');
+    const bytes = Uint8Array.from(atob(frame.pcm16), (c) => c.charCodeAt(0));
+    assert.deepEqual([...new Int16Array(bytes.buffer)], [0, 1000, -32768, 32767]);
+    client.disconnect();
+  });
+
+  it('encodes only the view it was given, not the whole buffer', async () => {
+    const { client, socket } = connected();
+    await client.openMic({ external: true });
+    const backing = new Int16Array([7, 8, 9, 10]);
+    client.pushAudio(backing.subarray(1, 3));
+
+    const frame = socket.sent.find((m) => m.type === 'audio');
+    const bytes = Uint8Array.from(atob(frame.pcm16), (c) => c.charCodeAt(0));
+    assert.deepEqual([...new Int16Array(bytes.buffer)], [8, 9]);
+    client.disconnect();
+  });
+
+  it('drops pushed audio once the mic is closed', async () => {
+    // The host's capture thread can deliver a frame after the page closed the
+    // turn; it must not reach the engine as the start of a new one.
+    const { client, socket } = connected();
+    await client.openMic({ external: true });
+    client.closeMic();
+    client.pushAudio(new Int16Array([1, 2, 3]));
+    assert.equal(socket.sent.filter((m) => m.type === 'audio').length, 0);
+    client.disconnect();
+  });
+
+  it('ignores pushed audio while a browser microphone is open', async () => {
+    const { client, socket } = connected();
+    await client.openMic();
+    client.pushAudio(new Int16Array([1, 2, 3]));
+    assert.equal(socket.sent.filter((m) => m.type === 'audio').length, 0);
+    client.disconnect();
+  });
+});
+
 describe('manual turn submission', () => {
   it('sends end_turn on request', () => {
     const { client, socket } = connected();

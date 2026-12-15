@@ -281,10 +281,22 @@ export class VoiceSatelliteClient {
    * Open the microphone and stream to the engine. The microphone stays open —
    * including while the assistant speaks, which is what makes interrupting
    * possible — until closeMic().
+   *
+   * With `external`, no browser microphone is opened: the host captures audio
+   * itself (a native app, or a page served without a secure context, where
+   * getUserMedia is unavailable) and hands it over with pushAudio(). The host
+   * is then responsible for echo cancellation.
+   *
+   * @param {object} [options]
+   * @param {boolean} [options.external=false]
    */
-  async openMic() {
+  async openMic({ external = false } = {}) {
     if (this._micOpen) return;
     this.stopPlayback();
+    if (external) {
+      this._micOpen = true;
+      return;
+    }
 
     if (!this._captureContext) {
       this._captureContext = new (window.AudioContext || window.webkitAudioContext)({
@@ -308,6 +320,24 @@ export class VoiceSatelliteClient {
     this._micOpen = true;
   }
 
+  /**
+   * Stream audio captured outside the browser. Requires openMic({ external:
+   * true }); ignored while the microphone is closed, so a late frame from the
+   * host cannot reopen a turn that was cancelled.
+   *
+   * @param {Int16Array} pcm  16 kHz mono PCM16
+   */
+  pushAudio(pcm) {
+    if (!this._micOpen || this._micStream) return;
+    let energy = 0;
+    for (let i = 0; i < pcm.length; i += 1) energy += (pcm[i] / 32768) ** 2;
+    this._emit('audio_level', {
+      source: 'input',
+      level: pcm.length ? Math.sqrt(energy / pcm.length) : 0,
+    });
+    this._sendPcm(pcm);
+  }
+
   _sendAudio(samples) {
     if (!this._micOpen) return;
     let energy = 0;
@@ -316,12 +346,16 @@ export class VoiceSatelliteClient {
       source: 'input',
       level: samples.length ? Math.sqrt(energy / samples.length) : 0,
     });
-    if (this._socket?.readyState !== WebSocket.OPEN) return;
     const pcm = new Int16Array(samples.length);
     for (let i = 0; i < samples.length; i += 1) {
       pcm[i] = Math.max(-1, Math.min(1, samples[i])) * 32767;
     }
-    const bytes = new Uint8Array(pcm.buffer);
+    this._sendPcm(pcm);
+  }
+
+  _sendPcm(pcm) {
+    if (this._socket?.readyState !== WebSocket.OPEN) return;
+    const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
     let binary = '';
     for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
     this._socket.send(JSON.stringify({ type: 'audio', pcm16: btoa(binary) }));
