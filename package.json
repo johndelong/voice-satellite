@@ -1,7 +1,7 @@
 {
-  "name": "voice-satellite-web",
+  "name": "voice-satellite",
   "version": "0.1.0",
-  "description": "Browser satellite for a voice engine: microphone and speaker, no conversation logic.",
+  "description": "Satellite for a voice engine on any JavaScript screen: microphone, speaker and one conversation at a time.",
   "type": "module",
   "main": "./src/index.js",
   "module": "./src/index.js",

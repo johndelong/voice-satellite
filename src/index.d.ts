@@ -108,3 +108,56 @@ export declare class VoiceSatelliteClient {
   endTurn(): void;
   stopPlayback(): void;
 }
+
+export type VoicePhase = 'off' | 'waiting' | 'listening' | 'thinking' | 'speaking';
+
+export interface VoiceLine {
+  /** `working` is what happens behind the scenes: tool calls and the brain's own status. Shown, never spoken. */
+  role: 'user' | 'assistant' | 'working';
+  text: string;
+  partial: boolean;
+  /** For a tool call, so its finish updates the line its start added. */
+  id?: string;
+  /** Who asked, when the engine recognized the voice. */
+  speaker?: string;
+}
+
+export interface VoiceSessionState {
+  /** `off` until the host's wake word is listening, then `waiting` between conversations. */
+  phase: VoicePhase;
+  /** The current exchange: what was heard, and what came back. */
+  lines: VoiceLine[];
+  error: string | null;
+}
+
+export declare const FOLLOW_UP_MS: number;
+export declare const MAX_LINES: number;
+
+/**
+ * One conversation at a time on a screen with its own wake word. Owns when the
+ * microphone is deaf, when a conversation ends, and the lines to show.
+ */
+export declare class VoiceSession {
+  /** `externalAudio`: audio arrives through pushAudio() rather than a browser microphone. */
+  constructor(options: { client: VoiceSatelliteClient; externalAudio?: boolean; followUpMs?: number; maxLines?: number });
+
+  readonly client: VoiceSatelliteClient;
+  readonly state: VoiceSessionState;
+  readonly inSession: boolean;
+
+  /** `end` fires when the session closes itself (timeout, dismiss, lost connection), so the host can stop streaming. */
+  on(event: 'change', handler: (state: VoiceSessionState) => void): () => void;
+  on(event: 'end', handler: () => void): () => void;
+
+  /** The host's wake word is listening. */
+  ready(): void;
+  /** The wake word fired: open a fresh conversation. */
+  wake(): void;
+  /** 16 kHz mono PCM16 the host captured; dropped while a reply plays. */
+  pushAudio(pcm: Int16Array): void;
+  /** Ends the conversation now, stopping any reply. */
+  dismiss(): void;
+  /** The host ended the conversation itself. */
+  hostEnded(): void;
+  dispose(): void;
+}

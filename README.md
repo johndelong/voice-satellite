@@ -1,12 +1,12 @@
-# voice-satellite-web
+# voice-satellite
 
-A browser satellite for a voice engine: a microphone and a speaker, and nothing
-else.
+A satellite for a voice engine, for any screen that runs JavaScript: a browser
+page, or a native app's web view feeding it audio from its own microphone.
 
 Turn-taking, knowing when you have finished speaking, deciding whether you were
 being addressed, and handling interruptions all live in the engine, so every
 surface behaves the same way and no application reimplements a conversation.
-This library carries audio and events between the browser and that engine.
+This library carries audio and events between the screen and that engine.
 
 ```
   your app  ──uses──▶  VoiceSatelliteClient  ──WebSocket──▶  voice engine
@@ -16,7 +16,7 @@ This library carries audio and events between the browser and that engine.
 ## Install
 
 ```bash
-npm install github:johndelong/voice-satellite-web
+npm install github:johndelong/voice-satellite
 ```
 
 No build step: plain ES modules with hand-written types.
@@ -24,7 +24,7 @@ No build step: plain ES modules with hand-written types.
 ## Use
 
 ```js
-import { VoiceSatelliteClient } from 'voice-satellite-web';
+import { VoiceSatelliteClient } from 'voice-satellite';
 
 const client = new VoiceSatelliteClient({ url: 'ws://127.0.0.1:8899/ws' });
 
@@ -63,6 +63,26 @@ A host with its own wake word should construct the client with
 the audio that follows. Otherwise the engine decides from the
 transcript whether it was addressed, and a misheard name ("Kate Jarvis")
 throws the request away even though the device already heard the wake word.
+
+### A screen with its own wake word
+
+`VoiceSession` runs one conversation at a time on top of a client: it opens the
+turn on a wake, keeps the microphone deaf while a reply plays (a screen's echo
+cancellation is rarely good enough for talking over it), gives ten seconds for
+a follow-up, closes a wake that comes to nothing, and keeps the lines a card
+shows.
+
+```js
+const client = new VoiceSatelliteClient({ url, deviceWake: true });
+const session = new VoiceSession({ client, externalAudio: true });
+session.on('change', render);        // { phase, lines, error }
+session.on('end', stopStreaming);    // timed out, dismissed or disconnected
+client.connect();
+session.ready();                     // once the wake word is listening
+// on the wake word:  session.wake();
+// on each chunk:     session.pushAudio(pcm);
+// on a close button: session.dismiss();
+```
 
 The client holds no UI. `demo/` is one rendering of it; an application with its
 own design system writes another against the same events.
