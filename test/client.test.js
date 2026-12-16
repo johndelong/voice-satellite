@@ -271,7 +271,102 @@ describe('microphone', () => {
   });
 });
 
+describe('brain status', () => {
+  it('reports status separately from what the assistant says', () => {
+    const { client, socket, events } = connected();
+    const status = [];
+    client.on('status', (s) => status.push(s));
+    socket.deliver({ type: 'status', text: '🧠 Holographic — recalled 1 memory' });
+    assert.deepEqual(status, [{ text: '🧠 Holographic — recalled 1 memory' }]);
+    assert.deepEqual(events.transcript, [], 'a status line was treated as speech');
+    client.disconnect();
+  });
+});
+
+describe('external microphone', () => {
+  it('opens without asking the browser for a microphone', async () => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new Error('getUserMedia should not be called');
+    };
+    const { client } = connected();
+    await client.openMic({ external: true });
+    assert.equal(client.micOpen, true);
+    assert.equal(FakeAudioContext.instances.length, 0, 'opened a capture context');
+    client.disconnect();
+  });
+
+  it('forwards pushed PCM16 unchanged', async () => {
+    const { client, socket } = connected();
+    await client.openMic({ external: true });
+    client.pushAudio(new Int16Array([0, 1000, -32768, 32767]));
+
+    const frame = socket.sent.find((m) => m.type === 'audio');
+    assert.ok(frame, 'no audio frame sent');
+    const bytes = Uint8Array.from(atob(frame.pcm16), (c) => c.charCodeAt(0));
+    assert.deepEqual([...new Int16Array(bytes.buffer)], [0, 1000, -32768, 32767]);
+    client.disconnect();
+  });
+
+  it('encodes only the view it was given, not the whole buffer', async () => {
+    const { client, socket } = connected();
+    await client.openMic({ external: true });
+    const backing = new Int16Array([7, 8, 9, 10]);
+    client.pushAudio(backing.subarray(1, 3));
+
+    const frame = socket.sent.find((m) => m.type === 'audio');
+    const bytes = Uint8Array.from(atob(frame.pcm16), (c) => c.charCodeAt(0));
+    assert.deepEqual([...new Int16Array(bytes.buffer)], [8, 9]);
+    client.disconnect();
+  });
+
+  it('drops pushed audio once the mic is closed', async () => {
+    // The host's capture thread can deliver a frame after the page closed the
+    // turn; it must not reach the engine as the start of a new one.
+    const { client, socket } = connected();
+    await client.openMic({ external: true });
+    client.closeMic();
+    client.pushAudio(new Int16Array([1, 2, 3]));
+    assert.equal(socket.sent.filter((m) => m.type === 'audio').length, 0);
+    client.disconnect();
+  });
+
+  it('ignores pushed audio while a browser microphone is open', async () => {
+    const { client, socket } = connected();
+    await client.openMic();
+    client.pushAudio(new Int16Array([1, 2, 3]));
+    assert.equal(socket.sent.filter((m) => m.type === 'audio').length, 0);
+    client.disconnect();
+  });
+});
+
+describe('a host with its own wake word', () => {
+  it('says so on every connection, after the engine identifies itself', () => {
+    const client = new VoiceSatelliteClient({ url: 'ws://engine/ws', autoReconnect: false, deviceWake: true });
+    client.connect();
+    const socket = FakeWebSocket.instances.at(-1);
+    socket.onopen?.();
+    assert.ok(!socket.sentTypes.includes('device_wake'), 'announced before the hello');
+    socket.deliver({ type: 'hello', protocol_version: PROTOCOL_VERSION });
+    assert.ok(socket.sentTypes.includes('device_wake'));
+    client.disconnect();
+  });
+
+  it('is not claimed by default', () => {
+    const { client, socket } = connected();
+    socket.deliver({ type: 'hello', protocol_version: PROTOCOL_VERSION });
+    assert.ok(!socket.sentTypes.includes('device_wake'));
+    client.disconnect();
+  });
+});
+
 describe('manual turn submission', () => {
+  it('sends start_turn on request', () => {
+    const { client, socket } = connected();
+    client.startTurn();
+    assert.ok(socket.sentTypes.includes('start_turn'));
+    client.disconnect();
+  });
+
   it('sends end_turn on request', () => {
     const { client, socket } = connected();
     client.endTurn();

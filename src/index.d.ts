@@ -63,6 +63,8 @@ export interface VoiceSatelliteEvents {
   diagnostic: Diagnostic;
   /** A tool call starting or finishing; accumulates into the record of a turn. */
   activity: Activity;
+  /** The brain reporting on itself, never an answer: show it, do not speak it. */
+  status: { text: string };
   connection: ConnectionStatus;
   state: EngineState;
   transcript: Transcript;
@@ -83,7 +85,8 @@ export interface VoiceSatelliteEvents {
 }
 
 export declare class VoiceSatelliteClient {
-  constructor(options: { url: string; autoReconnect?: boolean });
+  /** `deviceWake`: the host hears its own wake word, so the engine need not look for the name. */
+  constructor(options: { url: string; autoReconnect?: boolean; deviceWake?: boolean });
 
   readonly micOpen: boolean;
   readonly engineState: EngineState;
@@ -95,8 +98,13 @@ export declare class VoiceSatelliteClient {
 
   connect(): void;
   disconnect(): void;
-  openMic(): Promise<void>;
+  /** With `external`, audio comes from pushAudio() instead of a browser microphone. */
+  openMic(options?: { external?: boolean }): Promise<void>;
+  /** 16 kHz mono PCM16 captured by the host; only after openMic({ external: true }). */
+  pushAudio(pcm: Int16Array): void;
   closeMic(): void;
+  /** The next speech is addressed to the assistant; no name needed in it. */
+  startTurn(): void;
   endTurn(): void;
   stopPlayback(): void;
 }

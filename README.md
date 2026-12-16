@@ -38,6 +38,32 @@ await client.openMic();   // stays open, including while the assistant speaks
 client.closeMic();        // releases the device and stops playback
 ```
 
+### Showing what the brain reports about itself
+
+`status` carries lines like "recalled 1 memory" or "skill updated": the brain
+describing its own working rather than answering. Show them if you like, but
+never speak them; read aloud, they are indistinguishable from an answer.
+
+### Audio captured by the host
+
+A native app, or a page served over plain HTTP where `getUserMedia` is not
+available, can capture audio itself and hand it over:
+
+```js
+await client.openMic({ external: true });
+client.pushAudio(pcm);   // Int16Array, 16 kHz mono
+client.closeMic();
+```
+
+Echo cancellation is then the host's job: without it the engine hears its own
+replies and interrupts itself.
+
+A host with its own wake word should construct the client with
+`deviceWake: true`, and call `client.startTurn()` when it fires, before pushing
+the audio that follows. Otherwise the engine decides from the
+transcript whether it was addressed, and a misheard name ("Kate Jarvis")
+throws the request away even though the device already heard the wake word.
+
 The client holds no UI. `demo/` is one rendering of it; an application with its
 own design system writes another against the same events.
 
