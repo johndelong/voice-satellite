@@ -1,12 +1,12 @@
-# voice-satellite-web
+# voice-satellite
 
-A browser satellite for a voice engine: a microphone and a speaker, and nothing
-else.
+A satellite for a voice engine, for any screen that runs JavaScript: a browser
+page, or a native app's web view feeding it audio from its own microphone.
 
 Turn-taking, knowing when you have finished speaking, deciding whether you were
 being addressed, and handling interruptions all live in the engine, so every
 surface behaves the same way and no application reimplements a conversation.
-This library carries audio and events between the browser and that engine.
+This library carries audio and events between the screen and that engine.
 
 ```
   your app  ──uses──▶  VoiceSatelliteClient  ──WebSocket──▶  voice engine
@@ -16,7 +16,7 @@ This library carries audio and events between the browser and that engine.
 ## Install
 
 ```bash
-npm install github:johndelong/voice-satellite-web
+npm install github:johndelong/voice-satellite
 ```
 
 No build step: plain ES modules with hand-written types.
@@ -24,7 +24,7 @@ No build step: plain ES modules with hand-written types.
 ## Use
 
 ```js
-import { VoiceSatelliteClient } from 'voice-satellite-web';
+import { VoiceSatelliteClient } from 'voice-satellite';
 
 const client = new VoiceSatelliteClient({ url: 'ws://127.0.0.1:8899/ws' });
 
