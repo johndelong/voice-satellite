@@ -339,6 +339,26 @@ describe('external microphone', () => {
   });
 });
 
+describe('a host with its own wake word', () => {
+  it('says so on every connection, after the engine identifies itself', () => {
+    const client = new VoiceSatelliteClient({ url: 'ws://engine/ws', autoReconnect: false, deviceWake: true });
+    client.connect();
+    const socket = FakeWebSocket.instances.at(-1);
+    socket.onopen?.();
+    assert.ok(!socket.sentTypes.includes('device_wake'), 'announced before the hello');
+    socket.deliver({ type: 'hello', protocol_version: PROTOCOL_VERSION });
+    assert.ok(socket.sentTypes.includes('device_wake'));
+    client.disconnect();
+  });
+
+  it('is not claimed by default', () => {
+    const { client, socket } = connected();
+    socket.deliver({ type: 'hello', protocol_version: PROTOCOL_VERSION });
+    assert.ok(!socket.sentTypes.includes('device_wake'));
+    client.disconnect();
+  });
+});
+
 describe('manual turn submission', () => {
   it('sends start_turn on request', () => {
     const { client, socket } = connected();

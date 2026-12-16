@@ -85,7 +85,8 @@ export interface VoiceSatelliteEvents {
 }
 
 export declare class VoiceSatelliteClient {
-  constructor(options: { url: string; autoReconnect?: boolean });
+  /** `deviceWake`: the host hears its own wake word, so the engine need not look for the name. */
+  constructor(options: { url: string; autoReconnect?: boolean; deviceWake?: boolean });
 
   readonly micOpen: boolean;
   readonly engineState: EngineState;

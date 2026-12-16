@@ -33,10 +33,14 @@ export class VoiceSatelliteClient {
    * @param {object} options
    * @param {string} options.url  WebSocket URL of the engine, e.g. ws://host/ws
    * @param {boolean} [options.autoReconnect=true]
+   * @param {boolean} [options.deviceWake=false]  the host hears its own wake
+   *   word and pushes audio only while a conversation is open, so the engine
+   *   need not look for the assistant's name in what it hears
    */
-  constructor({ url, autoReconnect = true }) {
+  constructor({ url, autoReconnect = true, deviceWake = false }) {
     this.url = url;
     this.autoReconnect = autoReconnect;
+    this.deviceWake = deviceWake;
 
     this._listeners = new Map();
     this._socket = null;
@@ -186,7 +190,11 @@ export class VoiceSatelliteClient {
           // prevent: it resurfaces later as audio that never plays or a turn
           // that never ends, which is far harder to diagnose than a refusal.
           this.disconnect();
+          break;
         }
+        // Per connection: the engine keeps nothing about a satellite between
+        // connections, so a reconnect has to say it again.
+        if (this.deviceWake) this._socket?.send(JSON.stringify({ type: 'device_wake' }));
         break;
       case 'activity':
         // A tool call starting or finishing. These accumulate into the record

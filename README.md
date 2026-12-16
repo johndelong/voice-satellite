@@ -58,8 +58,9 @@ client.closeMic();
 Echo cancellation is then the host's job: without it the engine hears its own
 replies and interrupts itself.
 
-A host with its own wake word should call `client.startTurn()` when it fires,
-before pushing the audio that follows. Otherwise the engine decides from the
+A host with its own wake word should construct the client with
+`deviceWake: true`, and call `client.startTurn()` when it fires, before pushing
+the audio that follows. Otherwise the engine decides from the
 transcript whether it was addressed, and a misheard name ("Kate Jarvis")
 throws the request away even though the device already heard the wake word.
 
