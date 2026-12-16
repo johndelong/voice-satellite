@@ -64,6 +64,26 @@ the audio that follows. Otherwise the engine decides from the
 transcript whether it was addressed, and a misheard name ("Kate Jarvis")
 throws the request away even though the device already heard the wake word.
 
+### A screen with its own wake word
+
+`VoiceSession` runs one conversation at a time on top of a client: it opens the
+turn on a wake, keeps the microphone deaf while a reply plays (a screen's echo
+cancellation is rarely good enough for talking over it), gives ten seconds for
+a follow-up, closes a wake that comes to nothing, and keeps the lines a card
+shows.
+
+```js
+const client = new VoiceSatelliteClient({ url, deviceWake: true });
+const session = new VoiceSession({ client, externalAudio: true });
+session.on('change', render);        // { phase, lines, error }
+session.on('end', stopStreaming);    // timed out, dismissed or disconnected
+client.connect();
+session.ready();                     // once the wake word is listening
+// on the wake word:  session.wake();
+// on each chunk:     session.pushAudio(pcm);
+// on a close button: session.dismiss();
+```
+
 The client holds no UI. `demo/` is one rendering of it; an application with its
 own design system writes another against the same events.
 
