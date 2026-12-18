@@ -81,6 +81,8 @@ export interface VoiceSatelliteEvents {
   turn_done: void;
   /** The listener has now actually heard the reply, which is later than turn_done. */
   playback_done: void;
+  /** The person said they were finished: close once this reply has played. */
+  conversation_end: void;
   error: string;
 }
 

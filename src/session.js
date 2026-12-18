@@ -31,6 +31,9 @@ export class VoiceSession {
     // The engine names who it heard just before it sends what they said.
     this._heardFrom = undefined;
     this._followUp = undefined;
+    // The person said they were done; the conversation closes when the reply
+    // they are hearing finishes instead of holding a follow-up window open.
+    this._closing = false;
     this._removers = [
       client.on('state', (engine) => this._engineState(engine)),
       client.on('speaker', ({ name }) => {
@@ -45,10 +48,18 @@ export class VoiceSession {
         // The reply was cut off and will never report finishing, so the
         // microphone would otherwise stay deaf for the rest of the session.
         this._replyPlaying = false;
+        this._closing = false;
+      }),
+      client.on('conversation_end', () => {
+        if (this._inSession) this._closing = true;
       }),
       client.on('playback_done', () => {
         this._replyPlaying = false;
         if (!this._inSession) return;
+        if (this._closing) {
+          this._end(true);
+          return;
+        }
         this._armFollowUp();
         this._set({ phase: 'listening' });
       }),
@@ -79,10 +90,15 @@ export class VoiceSession {
     if (this._state.phase === 'off') this._set({ phase: 'waiting' });
   }
 
-  /** The wake word fired: open a fresh conversation. */
+  /**
+   * The wake word fired: open a fresh conversation. Heard while a reply is
+   * playing, it cuts the reply off; the engine abandons it on `startTurn`.
+   */
   wake() {
+    if (this._inSession) this.client.stopPlayback();
     this._inSession = true;
     this._replyPlaying = false;
+    this._closing = false;
     void this.client.openMic({ external: this._external });
     // The host already heard the wake word. Without this the engine decides
     // again from the transcript, and a misheard name loses the request.
@@ -116,6 +132,7 @@ export class VoiceSession {
   _end(tellHost) {
     clearTimeout(this._followUp);
     this._replyPlaying = false;
+    this._closing = false;
     if (!this._inSession) return;
     this._inSession = false;
     this.client.closeMic();
