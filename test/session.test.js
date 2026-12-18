@@ -120,6 +120,30 @@ describe('a reply', () => {
     assert.equal(ended, 1);
   });
 
+  it('closes as soon as it has been heard when the person said they were done', () => {
+    session.wake();
+    client.emit('state', 'speaking');
+    client.emit('turn_done');
+    client.emit('conversation_end');
+    assert.equal(ended, 0, 'not while the goodbye is still playing');
+    client.emit('playback_done');
+    assert.equal(ended, 1);
+    assert.equal(session.state.phase, 'waiting');
+  });
+
+  it('does not carry a goodbye into the next conversation', () => {
+    session.wake();
+    client.emit('conversation_end');
+    client.emit('interrupt');
+    client.emit('playback_done');
+    assert.equal(ended, 0, 'an interruption means they kept talking');
+    session.dismiss();
+    session.wake();
+    client.emit('playback_done');
+    assert.equal(ended, 1, 'only the dismiss');
+    assert.equal(session.state.phase, 'listening');
+  });
+
   it('arrives as pieces that join one line', () => {
     session.wake();
     client.emit('transcript', { role: 'assistant', text: 'Apple closed at ', partial: false });

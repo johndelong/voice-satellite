@@ -92,7 +92,8 @@ export class VoiceSatelliteClient {
    * 'audio_level' ({source, level}), 'audio_envelope' ({levels, duration, delay}),
    * 'activity' (string), 'status' ({text}), 'diagnostic', 'interrupt', 'duck', 'resume',
    * 'error' (string),
-   * 'turn_done' (the engine has sent the last of the reply) and
+   * 'turn_done' (the engine has sent the last of the reply),
+   * 'conversation_end' (the person said they were finished; close once the reply has played) and
    * 'playback_done' (the listener has now actually heard it, which is much
    * later — synthesis runs about thirty times faster than playback).
    *
@@ -276,6 +277,9 @@ export class VoiceSatelliteClient {
         this._replyEnded = true;
         this._maybeReportPlaybackDone();
         this._emit('turn_done');
+        break;
+      case 'conversation_end':
+        this._emit('conversation_end');
         break;
       case 'error':
         // A turn that failed part-way still delivered audio, and nothing
