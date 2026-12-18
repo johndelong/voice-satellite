@@ -90,8 +90,12 @@ export class VoiceSession {
     if (this._state.phase === 'off') this._set({ phase: 'waiting' });
   }
 
-  /** The wake word fired: open a fresh conversation. */
+  /**
+   * The wake word fired: open a fresh conversation. Heard while a reply is
+   * playing, it cuts the reply off; the engine abandons it on `startTurn`.
+   */
   wake() {
+    if (this._inSession) this.client.stopPlayback();
     this._inSession = true;
     this._replyPlaying = false;
     this._closing = false;

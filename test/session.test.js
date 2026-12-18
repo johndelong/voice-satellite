@@ -33,6 +33,11 @@ class FakeClient {
     this.calls.push(['closeMic']);
   }
 
+  stopPlayback() {
+    this.calls.push(['stopPlayback']);
+    return 0;
+  }
+
   pushAudio(pcm) {
     this.pushed.push(pcm);
   }
@@ -118,6 +123,17 @@ describe('a reply', () => {
     assert.equal(session.state.phase, 'listening');
     mock.timers.tick(10_000);
     assert.equal(ended, 1);
+  });
+
+  it('is cut off by the wake word, which starts a new question', () => {
+    session.wake();
+    client.emit('state', 'speaking');
+    client.calls = [];
+    session.wake();
+    assert.deepEqual(client.calls.map((c) => c[0]), ['stopPlayback', 'openMic', 'startTurn']);
+    session.pushAudio(new Int16Array(5));
+    assert.equal(client.pushed.at(-1).length, 5, 'the microphone is no longer deaf');
+    assert.equal(session.state.phase, 'listening');
   });
 
   it('closes as soon as it has been heard when the person said they were done', () => {
