@@ -103,9 +103,7 @@ export class VoiceSatelliteClient {
    * 'activity' (string), 'status' ({text}), 'diagnostic', 'interrupt', 'duck', 'resume',
    * 'error' (string),
    * 'turn_done' (the engine has sent the last of the reply),
-   * 'conversation_end' (the person said they were finished; close once the reply has played),
-   * 'playback_audio' ({pcm16, sampleRate, startsAt}: a chunk of reply and the wall-clock ms it reaches the speaker),
-   * 'playback_stopped' (queued reply audio was cut off) and
+   * 'conversation_end' (the person said they were finished; close once the reply has played) and
    * 'playback_done' (the listener has now actually heard it, which is much
    * later — synthesis runs about thirty times faster than playback).
    *
@@ -486,13 +484,6 @@ export class VoiceSatelliteClient {
       this._gain.gain.setValueAtTime(1, context.currentTime);
     }
     source.start(this._playheadAt);
-    // For a host that cancels its own speaker out of the microphone: exactly
-    // what will play and when, by the wall clock, including the output path.
-    this._emit('playback_audio', {
-      pcm16: base64,
-      sampleRate,
-      startsAt: Date.now() + (this._playheadAt - context.currentTime + (context.outputLatency || 0)) * 1000,
-    });
     // A short RMS envelope lets a renderer move with the speech that is
     // actually scheduled, rather than pulsing generically while in "speaking".
     const envelopeSize = 24;
@@ -586,7 +577,6 @@ export class VoiceSatelliteClient {
     this._playheadAt = 0;
     this._replyStartedAt = null;
     this._replyEnded = false;
-    this._emit('playback_stopped');
     return played;
   }
 }

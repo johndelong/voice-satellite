@@ -176,26 +176,6 @@ describe('playback', () => {
     client.disconnect();
   });
 
-  it('reports each scheduled chunk and when it will reach the speaker', () => {
-    const { socket, client } = connected();
-    const seen = [];
-    let stopped = 0;
-    client.on('playback_audio', (e) => seen.push(e));
-    client.on('playback_stopped', () => { stopped += 1; });
-    const chunk = pcm16Base64(new Float32Array(2400).fill(0.5));
-    const before = Date.now();
-    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
-    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
-    assert.equal(seen.length, 2);
-    assert.equal(seen[0].pcm16, chunk);
-    assert.equal(seen[0].sampleRate, 24000);
-    assert.ok(seen[0].startsAt >= before);
-    assert.ok(Math.abs(seen[1].startsAt - seen[0].startsAt - 100) < 5, 'the second follows the first by its length');
-    client.stopPlayback();
-    assert.equal(stopped, 1);
-    client.disconnect();
-  });
-
   it('converts PCM16 back to float without clipping', () => {
     const { socket, client } = connected();
     socket.deliver({
