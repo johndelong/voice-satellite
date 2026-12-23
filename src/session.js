@@ -10,12 +10,18 @@
 /** After a reply, how long a follow-up may start without the wake word. Also how long an empty wake lasts. */
 export const FOLLOW_UP_MS = 10_000;
 
+/** A wake this soon after a conversation ended picks it back up on screen. */
+export const RESUME_MS = 3 * 60_000;
+
 /** Enough to follow one exchange; older lines scroll away. */
 export const MAX_LINES = 12;
 
 export class VoiceSession {
-  constructor({ client, externalAudio = false, followUpMs = FOLLOW_UP_MS, maxLines = MAX_LINES }) {
+  constructor({ client, externalAudio = false, followUpMs = FOLLOW_UP_MS, maxLines = MAX_LINES, resumeMs = RESUME_MS, now = Date.now }) {
     this.client = client;
+    this._resumeMs = resumeMs;
+    this._now = now;
+    this._endedAt = -Infinity;
     this._external = externalAudio;
     this._followUpMs = followUpMs;
     this._maxLines = maxLines;
@@ -95,6 +101,7 @@ export class VoiceSession {
    * playing, it cuts the reply off; the engine abandons it on `startTurn`.
    */
   wake() {
+    this._inSessionBefore = this._inSession;
     if (this._inSession) this.client.stopPlayback();
     this._inSession = true;
     this._replyPlaying = false;
@@ -103,7 +110,11 @@ export class VoiceSession {
     // The host already heard the wake word. Without this the engine decides
     // again from the transcript, and a misheard name loses the request.
     this.client.startTurn();
-    this._state = { phase: 'listening', lines: [], error: null };
+    // The brain keeps the whole conversation; the screen keeps the last of it
+    // for a little while, so asking again does not look like starting over.
+    const resuming = this._inSessionBefore || this._now() - this._endedAt < this._resumeMs;
+    this._inSessionBefore = false;
+    this._state = { phase: 'listening', lines: resuming ? this._state.lines : [], error: null };
     this._emit('change', this._state);
     this._armFollowUp();
   }
@@ -135,6 +146,7 @@ export class VoiceSession {
     this._closing = false;
     if (!this._inSession) return;
     this._inSession = false;
+    this._endedAt = this._now();
     this.client.closeMic();
     this._set({ phase: 'waiting' });
     if (tellHost) this._emit('end');

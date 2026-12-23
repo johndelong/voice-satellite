@@ -233,3 +233,29 @@ describe('ending', () => {
     assert.equal(client.pushed.length, 0);
   });
 });
+
+describe('waking again', () => {
+  it('keeps the last conversation on screen for a few minutes, then starts fresh', () => {
+    let now = 0;
+    const s = new VoiceSession({ client, externalAudio: true, resumeMs: 180_000, now: () => now });
+    s.ready();
+    s.wake();
+    client.emit('transcript', { role: 'user', text: 'what time is it', partial: false });
+    s.dismiss();
+    now = 60_000;
+    s.wake();
+    assert.equal(s.state.lines.length, 1, 'a minute later it carries on');
+    s.dismiss();
+    now = 60_000 + 180_000;
+    s.wake();
+    assert.deepEqual(s.state.lines, [], 'later it is a new conversation');
+    s.dispose();
+  });
+
+  it('keeps the lines when the wake word cuts off a reply', () => {
+    session.wake();
+    client.emit('transcript', { role: 'assistant', text: 'Once upon a time', partial: false });
+    session.wake();
+    assert.deepEqual(texts(), ['assistant:Once upon a time']);
+  });
+});
