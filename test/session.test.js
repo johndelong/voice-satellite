@@ -33,6 +33,11 @@ class FakeClient {
     this.calls.push(['closeMic']);
   }
 
+  stopPlayback() {
+    this.calls.push(['stopPlayback']);
+    return 0;
+  }
+
   pushAudio(pcm) {
     this.pushed.push(pcm);
   }
@@ -120,6 +125,41 @@ describe('a reply', () => {
     assert.equal(ended, 1);
   });
 
+  it('is cut off by the wake word, which starts a new question', () => {
+    session.wake();
+    client.emit('state', 'speaking');
+    client.calls = [];
+    session.wake();
+    assert.deepEqual(client.calls.map((c) => c[0]), ['stopPlayback', 'openMic', 'startTurn']);
+    session.pushAudio(new Int16Array(5));
+    assert.equal(client.pushed.at(-1).length, 5, 'the microphone is no longer deaf');
+    assert.equal(session.state.phase, 'listening');
+  });
+
+  it('closes as soon as it has been heard when the person said they were done', () => {
+    session.wake();
+    client.emit('state', 'speaking');
+    client.emit('turn_done');
+    client.emit('conversation_end');
+    assert.equal(ended, 0, 'not while the goodbye is still playing');
+    client.emit('playback_done');
+    assert.equal(ended, 1);
+    assert.equal(session.state.phase, 'waiting');
+  });
+
+  it('does not carry a goodbye into the next conversation', () => {
+    session.wake();
+    client.emit('conversation_end');
+    client.emit('interrupt');
+    client.emit('playback_done');
+    assert.equal(ended, 0, 'an interruption means they kept talking');
+    session.dismiss();
+    session.wake();
+    client.emit('playback_done');
+    assert.equal(ended, 1, 'only the dismiss');
+    assert.equal(session.state.phase, 'listening');
+  });
+
   it('arrives as pieces that join one line', () => {
     session.wake();
     client.emit('transcript', { role: 'assistant', text: 'Apple closed at ', partial: false });
@@ -191,5 +231,31 @@ describe('ending', () => {
     session.dismiss();
     session.pushAudio(new Int16Array(1));
     assert.equal(client.pushed.length, 0);
+  });
+});
+
+describe('waking again', () => {
+  it('keeps the last conversation on screen for a few minutes, then starts fresh', () => {
+    let now = 0;
+    const s = new VoiceSession({ client, externalAudio: true, resumeMs: 180_000, now: () => now });
+    s.ready();
+    s.wake();
+    client.emit('transcript', { role: 'user', text: 'what time is it', partial: false });
+    s.dismiss();
+    now = 60_000;
+    s.wake();
+    assert.equal(s.state.lines.length, 1, 'a minute later it carries on');
+    s.dismiss();
+    now = 60_000 + 180_000;
+    s.wake();
+    assert.deepEqual(s.state.lines, [], 'later it is a new conversation');
+    s.dispose();
+  });
+
+  it('keeps the lines when the wake word cuts off a reply', () => {
+    session.wake();
+    client.emit('transcript', { role: 'assistant', text: 'Once upon a time', partial: false });
+    session.wake();
+    assert.deepEqual(texts(), ['assistant:Once upon a time']);
   });
 });

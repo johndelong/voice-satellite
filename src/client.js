@@ -11,6 +11,11 @@
 /** The protocol this client speaks. The engine announces its own on connect. */
 export const PROTOCOL_VERSION = 8;
 
+/** What a reply sends; dropped between startTurn and the engine listening again. */
+const ABANDONED_REPLY = new Set([
+  'state', 'transcript', 'audio', 'duck', 'resume', 'interrupt', 'turn_done', 'conversation_end', 'activity', 'error',
+]);
+
 /** Capture rate. Whisper and Silero both want 16 kHz, so nothing resamples. */
 const CAPTURE_RATE = 16000;
 
@@ -56,6 +61,11 @@ export class VoiceSatelliteClient {
 
     this._micOpen = false;
     this._engineState = 'idle';
+    // Set by startTurn until the engine confirms it is listening. Frames of a
+    // reply it abandoned are still in the socket; played, they kept the old
+    // answer talking over a wake word, and its `speaking` state made the
+    // session deaf to the new question.
+    this._abandoning = false;
 
     // Playback is scheduled against the audio clock so consecutive chunks butt
     // up against each other without gaps. Sources are kept so an interruption
@@ -92,7 +102,8 @@ export class VoiceSatelliteClient {
    * 'audio_level' ({source, level}), 'audio_envelope' ({levels, duration, delay}),
    * 'activity' (string), 'status' ({text}), 'diagnostic', 'interrupt', 'duck', 'resume',
    * 'error' (string),
-   * 'turn_done' (the engine has sent the last of the reply) and
+   * 'turn_done' (the engine has sent the last of the reply),
+   * 'conversation_end' (the person said they were finished; close once the reply has played) and
    * 'playback_done' (the listener has now actually heard it, which is much
    * later — synthesis runs about thirty times faster than playback).
    *
@@ -171,6 +182,7 @@ export class VoiceSatelliteClient {
 
   /** Stop listening to the current socket without closing it. */
   _detach() {
+    this._abandoning = false;
     if (!this._socket) return;
     this._socket.onopen = null;
     this._socket.onclose = null;
@@ -178,6 +190,10 @@ export class VoiceSatelliteClient {
   }
 
   _receive(message) {
+    if (this._abandoning) {
+      if (message.type === 'state' && message.state === 'listening') this._abandoning = false;
+      else if (ABANDONED_REPLY.has(message.type)) return;
+    }
     switch (message.type) {
       case 'hello':
         clearTimeout(this._helloTimer);
@@ -276,6 +292,9 @@ export class VoiceSatelliteClient {
         this._replyEnded = true;
         this._maybeReportPlaybackDone();
         this._emit('turn_done');
+        break;
+      case 'conversation_end':
+        this._emit('conversation_end');
         break;
       case 'error':
         // A turn that failed part-way still delivered audio, and nothing
@@ -407,6 +426,7 @@ export class VoiceSatelliteClient {
    */
   startTurn() {
     if (this._socket?.readyState === WebSocket.OPEN) {
+      this._abandoning = true;
       this._socket.send(JSON.stringify({ type: 'start_turn' }));
     }
   }

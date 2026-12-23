@@ -156,6 +156,26 @@ describe('playback', () => {
     client.disconnect();
   });
 
+  it('drops what is left of an abandoned reply after a new turn starts', () => {
+    const { socket, client, events } = connected();
+    const chunk = pcm16Base64(new Float32Array(2400).fill(0.5));
+    socket.deliver({ type: 'state', state: 'speaking' });
+    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
+    client.stopPlayback();
+    client.startTurn();
+    // Still in the socket from the reply the engine has just abandoned.
+    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
+    socket.deliver({ type: 'state', state: 'speaking' });
+    socket.deliver({ type: 'turn_done' });
+    socket.deliver({ type: 'state', state: 'listening' });
+    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
+
+    const context = FakeAudioContext.instances.at(-1);
+    assert.equal(context.started.length, 2, 'only the old reply before the wake and the new one');
+    assert.deepEqual(events.state, ['speaking', 'listening']);
+    client.disconnect();
+  });
+
   it('converts PCM16 back to float without clipping', () => {
     const { socket, client } = connected();
     socket.deliver({
