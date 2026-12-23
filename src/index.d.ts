@@ -81,6 +81,10 @@ export interface VoiceSatelliteEvents {
   turn_done: void;
   /** The listener has now actually heard the reply, which is later than turn_done. */
   playback_done: void;
+  /** A chunk of reply audio as scheduled, for a host that cancels its speaker out of the microphone. */
+  playback_audio: { pcm16: string; sampleRate: number; startsAt: number };
+  /** Reply audio already queued was cut off. */
+  playback_stopped: void;
   /** The person said they were finished: close once this reply has played. */
   conversation_end: void;
   error: string;
