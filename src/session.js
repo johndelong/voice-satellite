@@ -10,18 +10,12 @@
 /** After a reply, how long a follow-up may start without the wake word. Also how long an empty wake lasts. */
 export const FOLLOW_UP_MS = 10_000;
 
-/** A wake this soon after a conversation ended picks it back up on screen. */
-export const RESUME_MS = 3 * 60_000;
-
-/** Enough to follow one exchange; older lines scroll away. */
+/** Enough to follow a conversation; older lines scroll away. */
 export const MAX_LINES = 12;
 
 export class VoiceSession {
-  constructor({ client, externalAudio = false, followUpMs = FOLLOW_UP_MS, maxLines = MAX_LINES, resumeMs = RESUME_MS, now = Date.now }) {
+  constructor({ client, externalAudio = false, followUpMs = FOLLOW_UP_MS, maxLines = MAX_LINES }) {
     this.client = client;
-    this._resumeMs = resumeMs;
-    this._now = now;
-    this._endedAt = -Infinity;
     this._external = externalAudio;
     this._followUpMs = followUpMs;
     this._maxLines = maxLines;
@@ -29,10 +23,9 @@ export class VoiceSession {
     this._handlers = { change: new Set(), end: new Set() };
     this._inSession = false;
     // A screen cannot listen and speak at once well enough for talking over a
-    // reply to work: echo cancellation leaves enough of the reply in the
-    // microphone to interrupt itself. So the microphone is deaf from the
-    // moment a reply starts until it has finished playing, and the follow-up
-    // window is where the next thing gets said.
+    // reply to work. So the microphone is deaf from the moment a reply starts
+    // until it has finished playing; dismiss() is how a reply is stopped, and
+    // the follow-up window is where the next thing gets said.
     this._replyPlaying = false;
     // The engine names who it heard just before it sends what they said.
     this._heardFrom = undefined;
@@ -96,26 +89,15 @@ export class VoiceSession {
     if (this._state.phase === 'off') this._set({ phase: 'waiting' });
   }
 
-  /**
-   * The wake word fired: open a fresh conversation. Heard while a reply is
-   * playing, it cuts the reply off; the engine abandons it on `startTurn`.
-   */
+  /** The wake word fired: open a fresh conversation. Does nothing while one is open. */
   wake() {
-    this._inSessionBefore = this._inSession;
-    if (this._inSession) this.client.stopPlayback();
+    if (this._inSession) return;
     this._inSession = true;
-    this._replyPlaying = false;
-    this._closing = false;
     void this.client.openMic({ external: this._external });
     // The host already heard the wake word. Without this the engine decides
     // again from the transcript, and a misheard name loses the request.
     this.client.startTurn();
-    // The brain keeps the whole conversation; the screen keeps the last of it
-    // for a little while, so asking again does not look like starting over.
-    const resuming = this._inSessionBefore || this._now() - this._endedAt < this._resumeMs;
-    this._inSessionBefore = false;
-    this._state = { phase: 'listening', lines: resuming ? this._state.lines : [], error: null };
-    this._emit('change', this._state);
+    this._set({ phase: 'listening', lines: [], error: null });
     this._armFollowUp();
   }
 
@@ -146,7 +128,6 @@ export class VoiceSession {
     this._closing = false;
     if (!this._inSession) return;
     this._inSession = false;
-    this._endedAt = this._now();
     this.client.closeMic();
     this._set({ phase: 'waiting' });
     if (tellHost) this._emit('end');
@@ -180,9 +161,7 @@ export class VoiceSession {
       speaker = this._heardFrom;
       this._heardFrom = undefined;
     }
-    let lines = this._state.lines;
-    // A new question starts a fresh exchange.
-    if (role === 'user' && lines.some((l) => l.role === 'assistant')) lines = [];
+    const { lines } = this._state;
     const line = speaker ? { role, text, partial, speaker } : { role, text, partial };
     // A partial is replaced in place as it grows, never repeated, even when
     // working lines have arrived since it started.
@@ -198,8 +177,7 @@ export class VoiceSession {
       this._set({ lines: [...lines.slice(0, -1), { ...last, text: last.text + text }] });
       return;
     }
-    if (text) this._set({ lines: [...lines, line].slice(-this._maxLines) });
-    else if (lines !== this._state.lines) this._set({ lines });
+    if (text) this._append(line);
   }
 
   _activity({ id, phase, text, ok }) {

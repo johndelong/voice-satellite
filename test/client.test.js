@@ -176,6 +176,23 @@ describe('playback', () => {
     client.disconnect();
   });
 
+  it('plays nothing more of a reply once the conversation is closed', () => {
+    const { socket, client } = connected();
+    const chunk = pcm16Base64(new Float32Array(2400).fill(0.5));
+    socket.deliver({ type: 'state', state: 'speaking' });
+    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
+    client.closeMic();
+    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
+    socket.deliver({ type: 'turn_done' });
+    const context = FakeAudioContext.instances.at(-1);
+    assert.equal(context.started.length, 1);
+    socket.deliver({ type: 'state', state: 'idle' });
+    socket.deliver({ type: 'state', state: 'speaking' });
+    socket.deliver({ type: 'audio', pcm16: chunk, sample_rate: 24000 });
+    assert.equal(context.started.length, 2, 'the next reply plays');
+    client.disconnect();
+  });
+
   it('converts PCM16 back to float without clipping', () => {
     const { socket, client } = connected();
     socket.deliver({

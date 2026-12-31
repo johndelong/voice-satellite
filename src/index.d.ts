@@ -127,7 +127,7 @@ export interface VoiceLine {
 export interface VoiceSessionState {
   /** `off` until the host's wake word is listening, then `waiting` between conversations. */
   phase: VoicePhase;
-  /** The current exchange: what was heard, and what came back. */
+  /** The current conversation: what was heard, and what came back. */
   lines: VoiceLine[];
   error: string | null;
 }
@@ -153,7 +153,7 @@ export declare class VoiceSession {
 
   /** The host's wake word is listening. */
   ready(): void;
-  /** The wake word fired: open a fresh conversation. */
+  /** The wake word fired: open a fresh conversation. Does nothing while one is open. */
   wake(): void;
   /** 16 kHz mono PCM16 the host captured; dropped while a reply plays. */
   pushAudio(pcm: Int16Array): void;

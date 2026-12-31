@@ -125,15 +125,24 @@ describe('a reply', () => {
     assert.equal(ended, 1);
   });
 
-  it('is cut off by the wake word, which starts a new question', () => {
+  it('is not disturbed by a wake while the conversation is open', () => {
     session.wake();
     client.emit('state', 'speaking');
     client.calls = [];
     session.wake();
-    assert.deepEqual(client.calls.map((c) => c[0]), ['stopPlayback', 'openMic', 'startTurn']);
+    assert.deepEqual(client.calls, []);
+    assert.equal(session.state.phase, 'speaking');
+  });
+
+  it('is stopped by dismiss, and the next wake can hear again', () => {
+    session.wake();
+    client.emit('state', 'speaking');
+    session.dismiss();
+    assert.deepEqual(client.calls.at(-1), ['closeMic']);
+    assert.equal(session.state.phase, 'waiting');
+    session.wake();
     session.pushAudio(new Int16Array(5));
-    assert.equal(client.pushed.at(-1).length, 5, 'the microphone is no longer deaf');
-    assert.equal(session.state.phase, 'listening');
+    assert.equal(client.pushed.at(-1).length, 5);
   });
 
   it('closes as soon as it has been heard when the person said they were done', () => {
@@ -187,12 +196,21 @@ describe('the lines', () => {
     assert.deepEqual(texts(), ['user:what time is it', 'working:Thinking']);
   });
 
-  it('start fresh with a new question after an answer', () => {
+  it('keep earlier questions while the conversation is open', () => {
     session.wake();
     client.emit('transcript', { role: 'user', text: 'hi', partial: false });
     client.emit('transcript', { role: 'assistant', text: 'Hello.', partial: false });
     client.emit('transcript', { role: 'user', text: 'weather?', partial: false });
-    assert.deepEqual(texts(), ['user:weather?']);
+    client.emit('transcript', { role: 'assistant', text: 'Sunny.', partial: false });
+    assert.deepEqual(texts(), ['user:hi', 'assistant:Hello.', 'user:weather?', 'assistant:Sunny.']);
+  });
+
+  it('clear when a new conversation opens', () => {
+    session.wake();
+    client.emit('transcript', { role: 'user', text: 'hi', partial: false });
+    session.dismiss();
+    session.wake();
+    assert.deepEqual(texts(), []);
   });
 
   it('update a tool call in place when it finishes', () => {
@@ -231,31 +249,5 @@ describe('ending', () => {
     session.dismiss();
     session.pushAudio(new Int16Array(1));
     assert.equal(client.pushed.length, 0);
-  });
-});
-
-describe('waking again', () => {
-  it('keeps the last conversation on screen for a few minutes, then starts fresh', () => {
-    let now = 0;
-    const s = new VoiceSession({ client, externalAudio: true, resumeMs: 180_000, now: () => now });
-    s.ready();
-    s.wake();
-    client.emit('transcript', { role: 'user', text: 'what time is it', partial: false });
-    s.dismiss();
-    now = 60_000;
-    s.wake();
-    assert.equal(s.state.lines.length, 1, 'a minute later it carries on');
-    s.dismiss();
-    now = 60_000 + 180_000;
-    s.wake();
-    assert.deepEqual(s.state.lines, [], 'later it is a new conversation');
-    s.dispose();
-  });
-
-  it('keeps the lines when the wake word cuts off a reply', () => {
-    session.wake();
-    client.emit('transcript', { role: 'assistant', text: 'Once upon a time', partial: false });
-    session.wake();
-    assert.deepEqual(texts(), ['assistant:Once upon a time']);
   });
 });

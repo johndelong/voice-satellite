@@ -11,11 +11,6 @@
 /** The protocol this client speaks. The engine announces its own on connect. */
 export const PROTOCOL_VERSION = 8;
 
-/** What a reply sends; dropped between startTurn and the engine listening again. */
-const ABANDONED_REPLY = new Set([
-  'state', 'transcript', 'audio', 'duck', 'resume', 'interrupt', 'turn_done', 'conversation_end', 'activity', 'error',
-]);
-
 /** Capture rate. Whisper and Silero both want 16 kHz, so nothing resamples. */
 const CAPTURE_RATE = 16000;
 
@@ -61,10 +56,9 @@ export class VoiceSatelliteClient {
 
     this._micOpen = false;
     this._engineState = 'idle';
-    // Set by startTurn until the engine confirms it is listening. Frames of a
-    // reply it abandoned are still in the socket; played, they kept the old
-    // answer talking over a wake word, and its `speaking` state made the
-    // session deaf to the new question.
+    // Set by startTurn and closeMic until the engine reports it has let go.
+    // Frames of the reply it abandoned are still in the socket; played, they
+    // keep the old answer talking after it was stopped.
     this._abandoning = false;
 
     // Playback is scheduled against the audio clock so consecutive chunks butt
@@ -191,8 +185,8 @@ export class VoiceSatelliteClient {
 
   _receive(message) {
     if (this._abandoning) {
-      if (message.type === 'state' && message.state === 'listening') this._abandoning = false;
-      else if (ABANDONED_REPLY.has(message.type)) return;
+      if (message.type === 'state' && (message.state === 'idle' || message.state === 'listening')) this._abandoning = false;
+      else if (message.type !== 'hello') return;
     }
     switch (message.type) {
       case 'hello':
@@ -414,6 +408,7 @@ export class VoiceSatelliteClient {
     }
     this.stopPlayback();
     if (this._socket?.readyState === WebSocket.OPEN) {
+      this._abandoning = true;
       this._socket.send(JSON.stringify({ type: 'cancel' }));
     }
   }
