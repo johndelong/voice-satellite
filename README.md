@@ -1,12 +1,12 @@
 # voice-satellite
 
-A satellite for a voice engine, for any screen that runs JavaScript: a browser
-page, or a native app's web view feeding it audio from its own microphone.
+A browser satellite for a voice engine: a microphone and a speaker, and nothing
+else.
 
 Turn-taking, knowing when you have finished speaking, deciding whether you were
 being addressed, and handling interruptions all live in the engine, so every
 surface behaves the same way and no application reimplements a conversation.
-This library carries audio and events between the screen and that engine.
+This library carries audio and events between the browser and that engine.
 
 ```
   your app  ──uses──▶  VoiceSatelliteClient  ──WebSocket──▶  voice engine
@@ -36,52 +36,6 @@ client.on('error', (message) => {/* show it */});
 client.connect();
 await client.openMic();   // stays open, including while the assistant speaks
 client.closeMic();        // releases the device and stops playback
-```
-
-### Showing what the brain reports about itself
-
-`status` carries lines like "recalled 1 memory" or "skill updated": the brain
-describing its own working rather than answering. Show them if you like, but
-never speak them; read aloud, they are indistinguishable from an answer.
-
-### Audio captured by the host
-
-A native app, or a page served over plain HTTP where `getUserMedia` is not
-available, can capture audio itself and hand it over:
-
-```js
-await client.openMic({ external: true });
-client.pushAudio(pcm);   // Int16Array, 16 kHz mono
-client.closeMic();
-```
-
-Echo cancellation is then the host's job: without it the engine hears its own
-replies and interrupts itself.
-
-A host with its own wake word should construct the client with
-`deviceWake: true`, and call `client.startTurn()` when it fires, before pushing
-the audio that follows. Otherwise the engine decides from the
-transcript whether it was addressed, and a misheard name ("Kate Jarvis")
-throws the request away even though the device already heard the wake word.
-
-### A screen with its own wake word
-
-`VoiceSession` runs one conversation at a time on top of a client: it opens the
-turn on a wake, keeps the microphone deaf while a reply plays (a screen's echo
-cancellation is rarely good enough for talking over it), gives ten seconds for
-a follow-up, closes a wake that comes to nothing, and keeps the lines a card
-shows.
-
-```js
-const client = new VoiceSatelliteClient({ url, deviceWake: true });
-const session = new VoiceSession({ client, externalAudio: true });
-session.on('change', render);        // { phase, lines, error }
-session.on('end', stopStreaming);    // timed out, dismissed or disconnected
-client.connect();
-session.ready();                     // once the wake word is listening
-// on the wake word:  session.wake();
-// on each chunk:     session.pushAudio(pcm);
-// on a close button: session.dismiss();
 ```
 
 The client holds no UI. `demo/` is one rendering of it; an application with its
